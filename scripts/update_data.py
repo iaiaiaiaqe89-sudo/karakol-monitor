@@ -292,6 +292,8 @@ def rebuild_index(now_utc):
     os.makedirs(MONTHS_DIR, exist_ok=True)
     months = []
     latest_obs_global = None
+    modern_daily = {}  # 'MM-DD' -> {'min': v, 'minYear': y, 'max': v, 'maxYear': y}
+
     for fn in sorted(os.listdir(MONTHS_DIR)):
         if not fn.endswith('.json'):
             continue
@@ -299,10 +301,12 @@ def rebuild_index(now_utc):
         s = data['summary']
         if s['daysCount'] == 0:
             continue
+        yr = data['year']
+        mo = data['month']
         months.append({
-            'key': f"{data['year']}-{data['month']:02d}",
-            'year': data['year'],
-            'month': data['month'],
+            'key': f'{yr}-{mo:02d}',
+            'year': yr,
+            'month': mo,
             'daysCount': s['daysCount'],
             'daysInMonth': s['daysInMonth'],
             'tMean': s['tMean'],
@@ -312,6 +316,20 @@ def rebuild_index(now_utc):
         if data.get('latestObs'):
             latest_obs_global = data['latestObs']
 
+        # Accumulate modern (2026+) daily extremes for future years
+        for d in data.get('days', []):
+            if d.get('obs', 0) == 0:
+                continue
+            md = f"{mo:02d}-{d['day']:02d}"
+            rec = modern_daily.setdefault(md, {'min': None, 'minYear': None, 'max': None, 'maxYear': None})
+            tmin, tmax = d.get('tMin'), d.get('tMax')
+            if tmin is not None and (rec['min'] is None or tmin < rec['min']):
+                rec['min'] = tmin
+                rec['minYear'] = yr
+            if tmax is not None and (rec['max'] is None or tmax > rec['max']):
+                rec['max'] = tmax
+                rec['maxYear'] = yr
+
     now_local = now_utc.astimezone(UTC_OFFSET)
     index = {
         'station': STATION_ID,
@@ -319,6 +337,7 @@ def rebuild_index(now_utc):
         'updatedLocal': now_local.strftime('%d.%m.%Y %H:%M'),
         'latestObs': latest_obs_global,
         'months': months,
+        'modernDailyRecords': modern_daily,
     }
     with open(os.path.join(DATA_DIR, 'index.json'), 'w', encoding='utf-8') as f:
         json.dump(index, f, ensure_ascii=False, indent=2)

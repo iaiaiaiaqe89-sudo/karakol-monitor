@@ -3,42 +3,86 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="theme-color" content="#1a4d7c">
+  <meta name="theme-color" content="#0f294a">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Каракол 36948">
-  <title>Погода в Караколе — климатический монитор (ВМО 36948)</title>
+  <title>Климатический монитор · Каракол (ВМО 36948)</title>
   <link rel="manifest" href="./manifest.json">
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%231a4d7c'/><path d='M12 42 L25 22 L34 34 L43 18 L54 42 Z' fill='%23ffffff' opacity='0.92'/><circle cx='22' cy='16' r='5' fill='%23f59e0b'/></svg>">
-  <link rel="stylesheet" href="./styles.css?v=2">
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+  <link rel="apple-touch-icon" sizes="192x192" href="./icons/icon-192.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Onest:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./styles.css?v=4">
 </head>
 <body>
-  <header class="topbar">
-    <div class="container topbar-inner">
+  <!-- Subtle ambient alpine sky washes -->
+  <div class="ambient" aria-hidden="true">
+    <div class="orb orb-1"></div>
+    <div class="orb orb-2"></div>
+    <div class="orb orb-3"></div>
+  </div>
+
+  <!-- Hero Observatory Header -->
+  <header class="hero">
+    <svg class="hero-mountains" viewBox="0 0 1440 220" preserveAspectRatio="none" aria-hidden="true">
+      <defs>
+        <linearGradient id="mtnGrad1" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#93c5fd" stop-opacity="0.22"/>
+          <stop offset="100%" stop-color="#93c5fd" stop-opacity="0"/>
+        </linearGradient>
+        <linearGradient id="mtnGrad2" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#ffffff" stop-opacity="0.14"/>
+          <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+        </linearGradient>
+      </defs>
+      <path d="M0,220 L0,148 L120,104 L230,136 L380,68 L510,124 L670,48 L820,118 L980,58 L1130,114 L1290,74 L1440,132 L1440,220 Z" fill="url(#mtnGrad1)"/>
+      <path d="M0,220 L0,174 L165,126 L295,158 L460,92 L610,152 L770,84 L925,146 L1095,96 L1260,154 L1440,112 L1440,220 Z" fill="url(#mtnGrad2)"/>
+    </svg>
+    <div class="container hero-inner">
       <div class="brand">
-        <div class="brand-mark" aria-hidden="true">36948</div>
-        <div>
-          <div class="brand-title">Климатический монитор · Каракол</div>
-          <div class="brand-sub">Метеостанция Каракол (Пржевальск) · ВМО 36948 · 1718 м · 42.50°N, 78.40°E</div>
+        <div class="brand-badge" aria-hidden="true">
+          <span class="badge-k">WMO</span>
+          <span class="badge-id">36948</span>
+        </div>
+        <div class="brand-copy">
+          <div class="brand-eyebrow">Метеостанция · Иссык-Куль · Кыргызстан</div>
+          <div class="brand-title">Климатический монитор Каракола</div>
+          <div class="brand-coords">
+            <span>42.50° N, 78.40° E</span>
+            <span class="sep-dot">·</span>
+            <span>1718 м н.у.м.</span>
+            <span class="sep-dot">·</span>
+            <span>осн. 1881</span>
+          </div>
         </div>
       </div>
-      <div class="topbar-meta">
-        <div id="liveBadge" class="live-pill" hidden></div>
-        <button id="refreshBtn" class="btn-refresh" type="button" hidden title="Загрузить свежие сводки с pogodaiklimat.ru">Обновить</button>
+
+      <div class="hero-actions">
+        <div id="liveBadge" class="live-glass" hidden></div>
+        <button id="refreshBtn" class="btn-glass" type="button" hidden title="Загрузить свежие сводки с pogodaiklimat.ru">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+          <span>Обновить</span>
+        </button>
       </div>
     </div>
   </header>
 
-  <nav class="subnav">
+  <!-- Sticky Frosted Glass Sub-Navigation -->
+  <nav class="subnav" aria-label="Разделы монитора">
     <div class="container subnav-inner">
-      <div class="tabs" role="tablist">
+      <div class="tabs" id="mainTabs" role="tablist">
+        <div class="tab-glider" id="tabGlider" aria-hidden="true"></div>
         <button class="tab active" data-tab="monitor" role="tab" aria-selected="true">Монитор</button>
         <button class="tab" data-tab="climate" role="tab" aria-selected="false">Климат</button>
         <button class="tab" data-tab="chronicle" role="tab" aria-selected="false">Летопись</button>
       </div>
       <div class="norm-switch" title="Период расчёта климатической нормы">
-        <span class="norm-label">Норма:</span>
-        <div class="seg" role="group" aria-label="Базовый период нормы">
+        <span class="norm-label">Норма</span>
+        <div class="seg" id="normSeg" role="group" aria-label="Базовый период нормы">
+          <div class="seg-glider" id="segGlider" aria-hidden="true"></div>
           <button type="button" class="seg-btn active" data-norm="1961-1990">1961–1990</button>
           <button type="button" class="seg-btn" data-norm="1991-2020">1991–2020*</button>
         </div>
@@ -52,27 +96,36 @@
       <div class="month-bar">
         <div id="monthPills" class="month-pills"></div>
         <form id="monthForm" class="month-select-form">
-          <select id="selectMonth" aria-label="Месяц"></select>
-          <select id="selectYear" aria-label="Год"></select>
-          <button type="submit" class="btn-go">Открыть</button>
+          <div class="select-wrap">
+            <select id="selectMonth" aria-label="Месяц"></select>
+          </div>
+          <div class="select-wrap">
+            <select id="selectYear" aria-label="Год"></select>
+          </div>
+          <button type="submit" class="btn-primary">Открыть</button>
         </form>
       </div>
 
-      <h1 id="monitorTitle" class="page-title">Погода в Караколе. Температура воздуха и осадки.</h1>
-      <p id="monitorSubtitle" class="page-lead"></p>
+      <div class="title-block">
+        <h1 id="monitorTitle" class="page-title">Погода в Караколе. Температура воздуха и осадки.</h1>
+        <p id="monitorSubtitle" class="page-lead"></p>
+      </div>
 
       <div id="kpiGrid" class="kpi-grid"></div>
 
-      <div id="summaryProse" class="card summary-prose"></div>
+      <div id="summaryProse" class="glass-card summary-prose"></div>
 
       <!-- INTERACTIVE TEMPERATURE + PRECIPITATION CHART -->
-      <section class="card chart-card">
+      <section class="glass-card chart-card">
         <div class="card-head">
-          <h2 id="chartTitle" class="section-title">График хода температуры воздуха</h2>
+          <div>
+            <h2 id="chartTitle" class="section-title">График хода температуры воздуха</h2>
+            <div class="card-sub">Наведите или коснитесь дня для подробной сводки</div>
+          </div>
           <div class="chart-toggles">
-            <label class="chk"><input type="checkbox" id="toggleNormals" checked> Нормы</label>
-            <label class="chk"><input type="checkbox" id="toggleRecords" checked> Рекорды GSOD</label>
-            <label class="chk"><input type="checkbox" id="togglePrecip" checked> Осадки</label>
+            <label class="chip-toggle"><input type="checkbox" id="toggleNormals" checked><span>Нормы</span></label>
+            <label class="chip-toggle"><input type="checkbox" id="toggleRecords" checked><span>Рекорды</span></label>
+            <label class="chip-toggle"><input type="checkbox" id="togglePrecip" checked><span>Осадки</span></label>
           </div>
         </div>
         <div class="chart-wrap" id="tempChartWrap">
@@ -83,18 +136,21 @@
           <span class="leg"><i class="sw sw-line sw-red"></i>Максимум</span>
           <span class="leg"><i class="sw sw-line sw-green"></i>Средняя</span>
           <span class="leg"><i class="sw sw-line sw-blue"></i>Минимум</span>
-          <span class="leg"><i class="sw sw-thin sw-pink"></i>Норма макс / ср / мин</span>
-          <span class="leg"><i class="sw sw-dia sw-red"></i>Рекорд макс (GSOD)</span>
-          <span class="leg"><i class="sw sw-dia sw-blue"></i>Рекорд мин (GSOD)</span>
+          <span class="leg"><i class="sw sw-thin sw-norm"></i>Суточная норма</span>
+          <span class="leg"><i class="sw sw-dia sw-red"></i>Рекорд макс</span>
+          <span class="leg"><i class="sw sw-dia sw-blue"></i>Рекорд мин</span>
           <span class="leg"><i class="sw sw-bar"></i>Осадки, мм</span>
         </div>
       </section>
 
       <!-- DAILY TABLE -->
-      <section class="card table-card">
+      <section class="glass-card table-card">
         <div class="card-head">
-          <h2 class="section-title">Посуточные данные</h2>
-          <span id="tableMeta" class="muted"></span>
+          <div>
+            <h2 class="section-title">Посуточные данные</h2>
+            <div class="card-sub">Метеорологические сутки UTC+6 (18:00 UTC пред. дня — 15:00 UTC)</div>
+          </div>
+          <span id="tableMeta" class="meta-pill"></span>
         </div>
         <div class="table-scroll">
           <table class="monitor-table" id="dailyTable">
@@ -105,9 +161,9 @@
                 <th rowspan="2" class="col-precip">Осадки, мм</th>
               </tr>
               <tr>
-                <th class="c-blue">Минимум</th>
-                <th class="c-green">Средняя</th>
-                <th class="c-red">Максимум</th>
+                <th class="c-blue">Мин</th>
+                <th class="c-green">Средн.</th>
+                <th class="c-red">Макс</th>
                 <th>Откл. от нормы</th>
               </tr>
             </thead>
@@ -117,22 +173,27 @@
         </div>
       </section>
 
-      <!-- EXPLANATIONS (matching pogodaiklimat.ru monitor style) -->
-      <section class="card notes-card">
-        <h2 class="section-title">Пояснения и источники данных</h2>
+      <!-- EXPLANATIONS -->
+      <section class="glass-card notes-card">
+        <div class="card-head">
+          <h2 class="section-title">Пояснения и источники данных</h2>
+          <span class="meta-pill">ВМО 36948</span>
+        </div>
         <ul id="notesList" class="notes-list"></ul>
       </section>
     </section>
 
-    <!-- TAB 2: CLIMATE REFERENCE (replaces empty climate/36948.htm) -->
+    <!-- TAB 2: CLIMATE REFERENCE -->
     <section id="tab-climate" class="tab-panel" hidden>
-      <h1 class="page-title">Климатические таблицы. Данные для Каракола (36948)</h1>
-      <p class="page-lead">Сводная климатология метеостанции Каракол (Пржевальск), составленная по многолетним инструментальным наблюдениям: исторические ряды 1879–1997 гг., NOAA GSOD (1961, 1973–1997 гг.) и NOAA GHCN-Daily (1881–1991 гг.).</p>
+      <div class="title-block">
+        <h1 class="page-title">Климатические таблицы. Каракол (36948)</h1>
+        <p class="page-lead">Сводная климатология метеостанции Каракол (Пржевальск) по инструментальным рядам: 1879–1997 гг., NOAA GSOD (1961, 1973–1997 гг.) и NOAA GHCN-Daily (1881–1991 гг.).</p>
+      </div>
 
-      <section class="card chart-card">
+      <section class="glass-card chart-card">
         <div class="card-head">
           <h2 class="section-title">Годовой ход температуры и осадков</h2>
-          <span id="annualNormLabel" class="muted"></span>
+          <span id="annualNormLabel" class="meta-pill"></span>
         </div>
         <div class="chart-wrap" id="annualChartWrap">
           <svg id="annualChart" class="chart-svg" role="img" aria-label="Годовой ход климата Каракола"></svg>
@@ -140,20 +201,20 @@
         </div>
       </section>
 
-      <section class="card table-card">
+      <section class="glass-card table-card">
         <div class="card-head">
           <h2 class="section-title">Температура воздуха, °C</h2>
-          <span class="muted">Нормы и экстремумы по месяцам</span>
+          <span class="meta-pill">Нормы и экстремумы</span>
         </div>
         <div class="table-scroll">
           <table class="climate-table" id="climateTempTable"></table>
         </div>
       </section>
 
-      <section class="card table-card">
+      <section class="glass-card table-card">
         <div class="card-head">
           <h2 class="section-title">Осадки, мм</h2>
-          <span class="muted">Норма 1961–1990, экстремумы 1881–1991</span>
+          <span class="meta-pill">1881–1991 · норма 1961–1990</span>
         </div>
         <div class="table-scroll">
           <table class="climate-table" id="climatePrecipTable"></table>
@@ -161,20 +222,22 @@
       </section>
     </section>
 
-    <!-- TAB 3: HISTORICAL CHRONICLE 1879-2026 -->
+    <!-- TAB 3: HISTORICAL CHRONICLE -->
     <section id="tab-chronicle" class="tab-panel" hidden>
       <div class="chron-head">
-        <div>
-          <h1 id="chronTitle" class="page-title">Летопись погоды Каракола (1879–2026)</h1>
+        <div class="title-block">
+          <h1 id="chronTitle" class="page-title">Летопись погоды Каракола</h1>
           <p id="chronLead" class="page-lead"></p>
         </div>
-        <select id="chronMonthSelect" class="chron-select" aria-label="Месяц летописи"></select>
+        <div class="select-wrap">
+          <select id="chronMonthSelect" class="chron-select" aria-label="Месяц летописи"></select>
+        </div>
       </div>
 
-      <section class="card chart-card">
+      <section class="glass-card chart-card">
         <div class="card-head">
           <h2 id="chronChartTitle" class="section-title">Средняя температура месяца по годам</h2>
-          <span id="chronStats" class="muted"></span>
+          <span id="chronStats" class="meta-pill"></span>
         </div>
         <div class="chart-wrap" id="chronChartWrap">
           <svg id="chronChart" class="chart-svg" role="img" aria-label="История температур по годам"></svg>
@@ -183,13 +246,23 @@
       </section>
 
       <div class="rank-grid">
-        <section class="card table-card">
-          <div class="card-head"><h2 class="section-title">Самые тёплые годы</h2></div>
-          <table class="mini-table" id="rankWarmTable"></table>
+        <section class="glass-card table-card">
+          <div class="card-head">
+            <h2 class="section-title">Самые тёплые годы</h2>
+            <span class="meta-pill meta-red">Топ-12</span>
+          </div>
+          <div class="table-scroll">
+            <table class="mini-table" id="rankWarmTable"></table>
+          </div>
         </section>
-        <section class="card table-card">
-          <div class="card-head"><h2 class="section-title">Самые холодные годы</h2></div>
-          <table class="mini-table" id="rankColdTable"></table>
+        <section class="glass-card table-card">
+          <div class="card-head">
+            <h2 class="section-title">Самые холодные годы</h2>
+            <span class="meta-pill meta-blue">Топ-12</span>
+          </div>
+          <div class="table-scroll">
+            <table class="mini-table" id="rankColdTable"></table>
+          </div>
         </section>
       </div>
     </section>
@@ -197,11 +270,11 @@
 
   <footer class="footer">
     <div class="container footer-inner">
-      <div>Данные наблюдений: <a href="https://www.pogodaiklimat.ru/weather.php?id=36948" target="_blank" rel="noopener">pogodaiklimat.ru (ст. 36948)</a> · Климатические архивы: <a href="https://www.pogodaiklimat.ru/history/36948.htm" target="_blank" rel="noopener">Летопись 1879–1997</a>, NOAA GSOD &amp; GHCN-Daily</div>
-      <div id="footerUpdated" class="muted"></div>
+      <div>Наблюдения: <a href="https://www.pogodaiklimat.ru/weather.php?id=36948" target="_blank" rel="noopener">pogodaiklimat.ru (36948)</a> · Архивы: <a href="https://www.pogodaiklimat.ru/history/36948.htm" target="_blank" rel="noopener">Летопись 1879–1997</a>, NOAA GSOD &amp; GHCN-Daily</div>
+      <div id="footerUpdated" class="mono muted"></div>
     </div>
   </footer>
 
-  <script src="./app.js?v=2"></script>
+  <script src="./app.js?v=4"></script>
 </body>
 </html>

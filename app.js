@@ -27,6 +27,8 @@
     showNormals: true,
     showRecords: true,
     showPrecip: true,
+    lastEnriched: null,
+    lastDoc: null,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -69,6 +71,21 @@
     return el;
   }
 
+  function positionGlider(containerId, gliderId, activeSelector) {
+    const box = $(containerId);
+    const glider = $(gliderId);
+    if (!box || !glider) return;
+    const active = box.querySelector(activeSelector);
+    if (!active) return;
+    glider.style.width = `${active.offsetWidth}px`;
+    glider.style.transform = `translateX(${active.offsetLeft - 3}px)`;
+  }
+
+  function updateAllGliders() {
+    positionGlider('mainTabs', 'tabGlider', '.tab.active');
+    positionGlider('normSeg', 'segGlider', '.seg-btn.active');
+  }
+
   async function fetchJson(url) {
     const sep = url.includes('?') ? '&' : '?';
     const resp = await fetch(`${url}${sep}_=${Date.now()}`, { cache: 'no-store' });
@@ -87,7 +104,38 @@
     return state.climate.normals[state.normPeriod] || state.climate.normals['1961-1990'];
   }
 
-  function computeMonthRank(monthNum, tMean) {
+  /**
+   * Combines historical NOAA GSOD daily records (1961, 1973-1997) with modern
+   * accumulated station 36948 records (2026+) stored in index.json.
+   * For a given viewing year, modern records from OTHER years (or all-time) are merged transparently.
+   */
+  function getEffectiveDailyRecord(md, viewingYear = null) {
+    const gsod = state.climate.dailyRecords[md] || { min: null, minYear: null, max: null, maxYear: null, n: 0 };
+    const mod = (state.index.modernDailyRecords && state.index.modernDailyRecords[md]) || null;
+
+    let min = gsod.min, minYear = gsod.minYear, minSrc = 'GSOD';
+    let max = gsod.max, maxYear = gsod.maxYear, maxSrc = 'GSOD';
+
+    if (mod) {
+      if (mod.min !== null && (viewingYear === null || mod.minYear !== viewingYear)) {
+        if (min === null || mod.min < min) {
+          min = mod.min;
+          minYear = mod.minYear;
+          minSrc = 'ст. 36948';
+        }
+      }
+      if (mod.max !== null && (viewingYear === null || mod.maxYear !== viewingYear)) {
+        if (max === null || mod.max > max) {
+          max = mod.max;
+          maxYear = mod.maxYear;
+          maxSrc = 'ст. 36948';
+        }
+      }
+    }
+    return { min, minYear, minSrc, max, maxYear, maxSrc, gsodMin: gsod.min, gsodMax: gsod.max };
+  }
+
+  function computeMonthRank(monthNum, tMean, currentYear) {
     if (tMean === null || tMean === undefined) return null;
     const histT = state.climate.history.temp;
     const vals = [];
@@ -95,17 +143,20 @@
       const v = arr[monthNum - 1];
       if (v !== null && v !== undefined) vals.push({ year: Number(yr), val: v });
     }
+    // Include other completed modern years (2026+) too
+    for (const m of state.index.months) {
+      if (m.month === monthNum && m.year !== currentYear && m.tMean !== null && m.daysCount >= 15) {
+        vals.push({ year: m.year, val: m.tMean });
+      }
+    }
     const warmer = vals.filter((x) => x.val > tMean).length;
     const colder = vals.filter((x) => x.val < tMean).length;
-    const total = vals.length + 1;
     return {
       warmRank: warmer + 1,
       coldRank: colder + 1,
-      total,
+      total: vals.length + 1,
       isWarmRecord: warmer === 0,
       isColdRecord: colder === 0,
-      warmestHist: vals.reduce((a, b) => (b.val > a.val ? b : a), vals[0]),
-      coldestHist: vals.reduce((a, b) => (b.val < a.val ? b : a), vals[0]),
     };
   }
 
@@ -117,8 +168,6 @@
       const want = `${py}-${pad2(pm)}`;
       if (months.some((m) => m.key === want)) return want;
     }
-    // Prefer latest month with at least 3 days of observations (so on Dec 1-2 we open Nov 2026,
-    // and once a new month has >= 3 days it opens automatically on the current active month)
     for (let i = months.length - 1; i >= 0; i--) {
       if (months[i].daysCount >= 3) return months[i].key;
     }
@@ -131,11 +180,10 @@
     if (lo && lo.T !== null) {
       badge.hidden = false;
       const wind = lo.wspd !== null ? ` · ${lo.wdir} ${lo.wspd} м/с` : '';
-      badge.innerHTML = `<span class="live-dot"></span><span>Каракол ${lo.local}: <strong>${fmtT(lo.T, true)}°C</strong>${wind}</span>`;
+      badge.innerHTML = `<span class="live-dot"></span><span>${lo.local} · <strong>${fmtT(lo.T, true)}°C</strong>${wind}</span>`;
     }
-    $('footerUpdated').textContent = `Последнее обновление данных: ${state.index.updatedLocal} (UTC+6)`;
+    $('footerUpdated').textContent = `Обновлено: ${state.index.updatedLocal} (UTC+6)`;
 
-    // Show manual live-refresh button when served by local serve.js
     if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
       $('refreshBtn').hidden = false;
     }
@@ -145,7 +193,15 @@
     const months = state.index.months;
     const pillsEl = $('monthPills');
     pillsEl.innerHTML = '';
-    for (const m of months) {
+
+    // Future-proof: show latest 6 months as quick pills (plus currently selected if older)
+    const recent = months.slice(-6);
+    if (!recent.some((m) => m.key === state.currentKey)) {
+      const curObj = months.find((m) => m.key === state.currentKey);
+      if (curObj) recent.unshift(curObj);
+    }
+
+    for (const m of recent) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'month-pill' + (m.key === state.currentKey ? ' active' : '');
@@ -188,28 +244,26 @@
     const normDailyMin = normSet.daily.tMin;
     const normDailyMean = normSet.daily.tMean;
     const normDailyMax = normSet.daily.tMax;
-    const dailyRecs = state.climate.dailyRecords;
 
-    // Titles
-    $('monitorTitle').textContent = `Погода в Караколе. Температура воздуха и осадки. ${MONTHS_NOM[mIdx]} ${year} г.`;
-    $('chartTitle').textContent = `График хода температуры воздуха. ${MONTHS_NOM[mIdx]} ${year} г.`;
+    $('monitorTitle').textContent = `Погода в Караколе. ${MONTHS_NOM[mIdx]} ${year} г.`;
+    $('chartTitle').textContent = `Ход температуры и осадков · ${MONTHS_NOM[mIdx]} ${year}`;
 
     const statusPart = summary.complete
       ? `Данные за ${summary.daysCount} из ${summary.daysInMonth} суток ${MONTHS_GEN[mIdx]} ${year} года`
       : `Оперативные данные за 1–${summary.daysExpected} ${MONTHS_GEN[mIdx]} ${year} г. (обновлено ${doc.updatedLocal})`;
-    $('monitorSubtitle').textContent = `${statusPart}. Базовая норма: ${normSet.label}.`;
+    $('monitorSubtitle').textContent = `${statusPart} · Базовая норма: ${normSet.label}.`;
 
-    // Monthly anomaly
     const monthAnom = summary.tMean !== null ? Number((summary.tMean - normT).toFixed(1)) : null;
     const precipPct = normP > 0 && summary.precip !== null ? Math.round((summary.precip / normP) * 100) : null;
-    const rank = summary.complete ? computeMonthRank(month, summary.tMean) : null;
+    const rank = summary.complete ? computeMonthRank(month, summary.tMean, year) : null;
 
-    // KPI Grid
-    const kpiHtml = [
+    // KPI Cards with staggered entrance & color top accent
+    const kpiData = [
       {
         label: 'Средняя температура',
         val: summary.tMean !== null ? `${fmtT(summary.tMean, true)}°` : '—',
         cls: anomClass(monthAnom),
+        accent: monthAnom > 1 ? '#cf2428' : (monthAnom < -1 ? '#1659c7' : '#0f7c44'),
         sub: monthAnom !== null
           ? `<span class="badge-anom ${badgeClass(monthAnom)}">${fmtAnom(monthAnom)}°</span> от нормы (${fmtT(normT, true)}°)`
           : `Норма: ${fmtT(normT, true)}°`,
@@ -218,36 +272,39 @@
         label: 'Сумма осадков',
         val: summary.precip !== null ? `${summary.precip.toFixed(1)} мм` : '—',
         cls: '',
+        accent: '#2576e8',
         sub: precipPct !== null ? `${precipPct}% от нормы (${normP} мм)` : `Норма: ${normP} мм`,
       },
       {
         label: 'Максимум месяца',
         val: summary.absMax ? `${fmtT(summary.absMax.value, true)}°` : '—',
         cls: 'c-red',
-        sub: summary.absMax ? `${summary.absMax.day} ${MONTHS_GEN[mIdx]}` : 'Нет данных',
+        accent: '#cf2428',
+        sub: summary.absMax ? `${summary.absMax.day} ${MONTHS_GEN[mIdx]} ${year}` : 'Нет данных',
       },
       {
         label: 'Минимум месяца',
         val: summary.absMin ? `${fmtT(summary.absMin.value)}°` : '—',
         cls: 'c-blue',
-        sub: summary.absMin ? `${summary.absMin.day} ${MONTHS_GEN[mIdx]}` : 'Нет данных',
+        accent: '#1659c7',
+        sub: summary.absMin ? `${summary.absMin.day} ${MONTHS_GEN[mIdx]} ${year}` : 'Нет данных',
       },
-    ].map((k) => `
-      <div class="kpi">
+    ];
+
+    $('kpiGrid').innerHTML = kpiData.map((k, idx) => `
+      <div class="kpi" style="--i:${idx}; --accent:${k.accent}">
         <div class="kpi-label">${k.label}</div>
         <div class="kpi-val ${k.cls}">${k.val}</div>
         <div class="kpi-sub">${k.sub}</div>
       </div>
     `).join('');
-    $('kpiGrid').innerHTML = kpiHtml;
 
-    // Pogodaiklimat-style summary prose
     let rankBadge = '';
     if (rank) {
       if (rank.isWarmRecord) {
-        rankBadge = '<span class="record-tag">РЕКОРД ТЕПЛА!</span>';
+        rankBadge = '<span class="record-tag">РЕКОРД ТЕПЛА</span>';
       } else if (rank.isColdRecord) {
-        rankBadge = '<span class="record-tag">РЕКОРД ХОЛОДА!</span>';
+        rankBadge = '<span class="record-tag">РЕКОРД ХОЛОДА</span>';
       } else if (rank.warmRank <= 10) {
         rankBadge = `<span class="rank-tag">${rank.warmRank}-й самый тёплый ${MONTHS_NOM[mIdx].toLowerCase()} с 1879 г.</span>`;
       } else if (rank.coldRank <= 10) {
@@ -255,23 +312,23 @@
       }
     }
 
-    const p1 = `Норма среднемесячной температуры ${MONTHS_GEN[mIdx]} (${state.normPeriod}): <strong>${fmtT(normT, true)}°</strong>. `
-      + `Фактическая температура месяца по данным наблюдений: <strong>${fmtT(summary.tMean, true)}°</strong>. `
-      + `Отклонение от нормы: <strong class="${anomClass(monthAnom)}">${fmtAnom(monthAnom)}°</strong>.${rankBadge}`;
+    const p1 = `Норма среднемесячной температуры ${MONTHS_GEN[mIdx]} (${state.normPeriod}): <span class="mono-num">${fmtT(normT, true)}°</span>. `
+      + `Фактическая температура месяца по данным наблюдений: <span class="mono-num">${fmtT(summary.tMean, true)}°</span>. `
+      + `Отклонение от нормы: <span class="mono-num ${anomClass(monthAnom)}">${fmtAnom(monthAnom)}°</span>.${rankBadge}`;
 
-    const p2 = `Норма суммы осадков в ${MONTHS_PREP[mIdx]}: <strong>${normP} мм</strong>. `
-      + `Выпало осадков: <strong>${summary.precip !== null ? summary.precip.toFixed(1) : '—'} мм</strong>. `
-      + (precipPct !== null ? `Эта сумма составляет <strong>${precipPct}%</strong> от нормы.` : '');
+    const p2 = `Норма суммы осадков в ${MONTHS_PREP[mIdx]}: <span class="mono-num">${normP} мм</span>. `
+      + `Выпало осадков: <span class="mono-num">${summary.precip !== null ? summary.precip.toFixed(1) : '—'} мм</span>. `
+      + (precipPct !== null ? `Эта сумма составляет <span class="mono-num">${precipPct}%</span> от нормы.` : '');
 
     const p3 = (summary.absMin && summary.absMax)
-      ? `Самая низкая температура воздуха (<strong class="c-blue">${fmtT(summary.absMin.value)}°</strong>) была <strong>${summary.absMin.day} ${MONTHS_GEN[mIdx]}</strong>. `
-        + `Самая высокая температура воздуха (<strong class="c-red">${fmtT(summary.absMax.value, true)}°</strong>) была <strong>${summary.absMax.day} ${MONTHS_GEN[mIdx]}</strong>.`
+      ? `Самая низкая температура воздуха (<span class="mono-num c-blue">${fmtT(summary.absMin.value)}°</span>) была <strong>${summary.absMin.day} ${MONTHS_GEN[mIdx]}</strong>. `
+        + `Самая высокая температура воздуха (<span class="mono-num c-red">${fmtT(summary.absMax.value, true)}°</span>) была <strong>${summary.absMax.day} ${MONTHS_GEN[mIdx]}</strong>.`
       : 'Наблюдения за текущий месяц накапливаются.';
 
     $('summaryProse').innerHTML = `<p>${p1}</p><p>${p2}</p><p>${p3}</p>`;
 
     // Daily table
-    $('tableMeta').textContent = `Суток с данными: ${summary.daysCount} из ${summary.daysExpected}`;
+    $('tableMeta').textContent = `${summary.daysCount} / ${summary.daysExpected} сут.`;
     const tbody = $('dailyTableBody');
     tbody.innerHTML = '';
 
@@ -280,11 +337,11 @@
       const nMin = normDailyMin[md];
       const nMean = normDailyMean[md];
       const nMax = normDailyMax[md];
-      const rec = dailyRecs[md] || { min: null, minYear: null, max: null, maxYear: null, n: 0 };
+      const rec = getEffectiveDailyRecord(md, year);
       const anom = d.tMean !== null && nMean !== undefined ? Number((d.tMean - nMean).toFixed(1)) : null;
-      const beatsGsodMax = d.tMax !== null && rec.max !== null && d.tMax > rec.max;
-      const beatsGsodMin = d.tMin !== null && rec.min !== null && d.tMin < rec.min;
-      return { ...d, md, nMin, nMean, nMax, rec, anom, beatsGsodMax, beatsGsodMin };
+      const beatsRecMax = d.tMax !== null && rec.max !== null && d.tMax > rec.max;
+      const beatsRecMin = d.tMin !== null && rec.min !== null && d.tMin < rec.min;
+      return { ...d, md, nMin, nMean, nMax, rec, anom, beatsRecMax, beatsRecMin };
     });
 
     enriched.forEach((d) => {
@@ -299,11 +356,11 @@
           ? `<span class="day-obs" title="Неполный набор синоптических сводок: ${d.obs} из 8 сроков">${d.obs}/8</span>`
           : '');
 
-      const maxRecBadge = d.beatsGsodMax
-        ? `<span class="rec-mark rec-mark-hi" title="Выше максимума NOAA GSOD (1961–1997) для этого дня: ${fmtT(d.rec.max, true)}° (${d.rec.maxYear})">▲</span>`
+      const maxRecBadge = d.beatsRecMax
+        ? `<span class="rec-mark rec-mark-hi" title="Выше прежнего рекорда дня (${d.rec.maxSrc} ${d.rec.maxYear}): ${fmtT(d.rec.max, true)}°">▲</span>`
         : '';
-      const minRecBadge = d.beatsGsodMin
-        ? `<span class="rec-mark rec-mark-lo" title="Ниже минимума NOAA GSOD (1961–1997) для этого дня: ${fmtT(d.rec.min)}° (${d.rec.minYear})">▼</span>`
+      const minRecBadge = d.beatsRecMin
+        ? `<span class="rec-mark rec-mark-lo" title="Ниже прежнего рекорда дня (${d.rec.minSrc} ${d.rec.minYear}): ${fmtT(d.rec.min)}°">▼</span>`
         : '';
 
       const precipStr = d.precip === null
@@ -313,19 +370,34 @@
         ? `<span class="snow-chip" title="Высота снежного покрова: ${d.snow} см">❄ ${d.snow}</span>`
         : '';
 
+      let anomHtml = '<span class="c-muted">—</span>';
+      if (d.anom !== null) {
+        const wPct = Math.min(50, Math.round((Math.abs(d.anom) / 10) * 50));
+        const barCls = d.anom > 1.0 ? 'anom-bar-pos' : (d.anom < -1.0 ? 'anom-bar-neg' : 'anom-bar-neu');
+        const barSide = d.anom >= 0 ? 'left:50%' : 'right:50%';
+        anomHtml = `
+          <span class="anom-cell">
+            <span class="anom-bar-track" aria-hidden="true">
+              <span class="anom-bar-fill ${barCls}" style="${barSide};width:${wPct}%"></span>
+            </span>
+            <span class="${anomClass(d.anom)}">${fmtAnom(d.anom)}</span>
+          </span>`;
+      }
+
       tr.innerHTML = `
-        <td class="day-cell">${d.day}<span class="day-dow">${dow}</span>${obsHint}</td>
+        <td class="day-cell"><span class="day-num">${d.day}</span><span class="day-dow">${dow}</span>${obsHint}</td>
         <td class="c-blue">${fmtT(d.tMin)}${minRecBadge}</td>
         <td class="c-green">${fmtT(d.tMean)}</td>
         <td class="c-red">${fmtT(d.tMax)}${maxRecBadge}</td>
-        <td class="${anomClass(d.anom)}">${fmtAnom(d.anom)}</td>
+        <td>${anomHtml}</td>
         <td>${precipStr}${snowStr}</td>
       `;
 
-      tr.addEventListener('mouseenter', () => highlightDay(d.day, enriched, doc));
-      tr.addEventListener('click', () => highlightDay(d.day, enriched, doc));
+      tr.addEventListener('mouseenter', () => highlightDay(d.day));
+      tr.addEventListener('click', () => highlightDay(d.day));
       tbody.appendChild(tr);
     });
+
     tbody.onmouseleave = () => {
       $('chartTooltip').hidden = true;
       const g = document.getElementById('chartGuide');
@@ -333,14 +405,13 @@
       tbody.querySelectorAll('tr.row-active').forEach((r) => r.classList.remove('row-active'));
     };
 
-    // Footer averages row
     const validMins = enriched.filter((d) => d.tMin !== null).map((d) => d.tMin);
     const validMaxs = enriched.filter((d) => d.tMax !== null).map((d) => d.tMax);
     const avgMin = validMins.length ? (validMins.reduce((a, b) => a + b, 0) / validMins.length) : null;
     const avgMax = validMaxs.length ? (validMaxs.reduce((a, b) => a + b, 0) / validMaxs.length) : null;
     $('dailyTableFoot').innerHTML = `
       <tr>
-        <td>Итого / ср.</td>
+        <td class="day-cell">Итого / ср.</td>
         <td class="c-blue">${fmtT(avgMin)}</td>
         <td class="c-green">${fmtT(summary.tMean)}</td>
         <td class="c-red">${fmtT(avgMax)}</td>
@@ -349,30 +420,26 @@
       </tr>
     `;
 
-    // Render SVG Chart
     state.lastEnriched = enriched;
     state.lastDoc = doc;
     renderTemperatureChart(enriched, doc);
 
-    // Methodology notes
     const mRec = state.climate.monthlyRecords[mIdx];
     $('notesList').innerHTML = `
-      <li><strong>Источник данных.</strong> Оперативные суточные значения рассчитаны по синоптическим сводкам метеостанции Каракол (ВМО 36948, исторически Пржевальск, широта 42.50°, долгота 78.40°, высота 1718 м) из архива <a href="https://www.pogodaiklimat.ru/weather.php?id=36948" target="_blank" rel="noopener">pogodaiklimat.ru</a>. Регулярная передача сводок станции в международный обмен возобновилась в конце августа 2026 года.</li>
-      <li><strong>Пояснения по расчёту среднесуточных значений.</strong> Значения приведены за метеорологические сутки, которые в Караколе (UTC+6), как и в Бишкеке, начинаются в 18:00 UTC (00:00 по местному времени). Среднесуточная температура — среднее по срокам 18:00 UTC предыдущего дня — 15:00 UTC текущего дня; минимум учитывает ночной <code>Tmin</code> (03/06 UTC), максимум — дневной <code>Tmax</code> (15/18 UTC), осадки — сумму ночных и дневных 12-часовых измерений без дублирования.</li>
-      <li><strong>Пояснения к графику.</strong> Фактические минимальная, средняя и максимальная температуры показаны сплошными линиями синего, зелёного и красного цветов; тонкие линии — сглаженный суточный ход климатических норм; ромбы — суточные максимумы и минимумы по инструментальному архиву NOAA GSOD (ст. 369480, 1961, 1973–1997 гг.).</li>
-      <li><strong>Пояснения по нормам и рекордам.</strong> Основная норма <strong>1961–1990 гг.</strong> вычислена напрямую по официальной летописи станции Каракол (1879–1997 гг. — температура, 1881–1991 гг. — осадки). Поскольку в 1997–2026 гг. станция 36948 не передавала данные в международные архивы, альтернативная оценка <strong>1991–2020*</strong> получена прибавлением точного климатического сдвига Иссык-Кульской котловины за 1991–2020 vs 1961–1990 гг. по соседней станции Чолпон-Ата (36934). Рекорды ${MONTHS_GEN[mIdx]} по летописи 1879–1997 гг.: самый тёплый — <strong>${fmtT(mRec.warmestMonth.value, true)}° (${mRec.warmestMonth.year})</strong>, самый холодный — <strong>${fmtT(mRec.coldestMonth.value)}° (${mRec.coldestMonth.year})</strong>, суточный максимум осадков (GHCN 1881–1991) — <strong>${mRec.dailyMaxPrecip.value} мм (${mRec.dailyMaxPrecip.date})</strong>.</li>
+      <li><strong>Источник данных.</strong> Оперативные суточные значения рассчитаны по синоптическим сводкам метеостанции Каракол (ВМО 36948, исторически Пржевальск, 42.50°N, 78.40°E, высота 1718 м) из архива <a href="https://www.pogodaiklimat.ru/weather.php?id=36948" target="_blank" rel="noopener">pogodaiklimat.ru</a>. Регулярные сводки накапливаются в репозитории с сентября 2026 года и сохраняются для будущих лет.</li>
+      <li><strong>Расчёт метеорологических суток.</strong> Сутки в Караколе (UTC+6), как и в мониторе Бишкека, начинаются в 18:00 UTC (00:00 по местному времени). Средняя — по срокам 18:00 UTC предыдущего дня — 15:00 UTC текущего дня; минимум учитывает ночной <code>Tmin</code> (03/06 UTC), максимум — дневной <code>Tmax</code> (15/18 UTC), осадки — сумму 12-часовых измерений без дублирования.</li>
+      <li><strong>График.</strong> Толстые линии — фактические минимум (синяя), средняя (зелёная) и максимум (красная) с мягкой заливкой суточной амплитуды; тонкие линии — суточный ход норм; ромбы — суточные рекорды по архиву NOAA GSOD (1961, 1973–1997) с автоматическим учётом новых рекордов станции 36948 начиная с 2026 года.</li>
+      <li><strong>Нормы и рекорды.</strong> Основная норма <strong>1961–1990</strong> рассчитана по официальной летописи Каракола (1879–1997 — температура, 1881–1991 — осадки). Оценка <strong>1991–2020*</strong> получена прибавлением сдвига Иссык-Кульской котловины (1991–2020 к 1961–1990) по соседней ст. Чолпон-Ата (36934). Рекорды ${MONTHS_GEN[mIdx]} по летописи: самый тёплый — <strong>${fmtT(mRec.warmestMonth.value, true)}° (${mRec.warmestMonth.year})</strong>, самый холодный — <strong>${fmtT(mRec.coldestMonth.value)}° (${mRec.coldestMonth.year})</strong>, суточный максимум осадков (GHCN 1881–1991) — <strong>${mRec.dailyMaxPrecip.value} мм (${mRec.dailyMaxPrecip.date})</strong>.</li>
     `;
   }
 
-  function highlightDay(day, enriched, doc) {
+  function highlightDay(day) {
     state.activeDay = day;
     document.querySelectorAll('#dailyTableBody tr').forEach((tr) => {
       tr.classList.toggle('row-active', Number(tr.dataset.day) === day);
     });
     const guide = document.getElementById('chartGuide');
-    if (guide && guide._showDay) {
-      guide._showDay(day);
-    }
+    if (guide && guide._showDay) guide._showDay(day);
   }
 
   function renderTemperatureChart(enriched, doc) {
@@ -382,18 +449,31 @@
 
     const daysTotal = doc.summary.daysInMonth;
     const showPrecip = state.showPrecip;
-    const W = 860;
-    const H_TEMP = 330;
-    const H_PRECIP = showPrecip ? 74 : 0;
+    const W = 880;
+    const H_TEMP = 340;
+    const H_PRECIP = showPrecip ? 78 : 0;
     const H = H_TEMP + H_PRECIP + 26;
-    const pad = { top: 18, right: 20, bottom: 26, left: 46 };
+    const pad = { top: 20, right: 20, bottom: 26, left: 46 };
     const plotW = W - pad.left - pad.right;
     const tempBottom = H_TEMP - 18;
     const tempH = tempBottom - pad.top;
 
     svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
 
-    // Compute Y domain across all visible series
+    // Defs for subtle alpine chart gradients
+    const defs = svgEl('defs');
+    const bgGrad = svgEl('linearGradient', { id: 'chartBgGrad', x1: '0', y1: '0', x2: '0', y2: '1' });
+    bgGrad.appendChild(svgEl('stop', { offset: '0%', 'stop-color': '#f4f9ff' }));
+    bgGrad.appendChild(svgEl('stop', { offset: '100%', 'stop-color': '#eaf3fc' }));
+    defs.appendChild(bgGrad);
+
+    const bandGrad = svgEl('linearGradient', { id: 'diurnalBand', x1: '0', y1: '0', x2: '0', y2: '1' });
+    bandGrad.appendChild(svgEl('stop', { offset: '0%', 'stop-color': '#cf2428', 'stop-opacity': '0.10' }));
+    bandGrad.appendChild(svgEl('stop', { offset: '55%', 'stop-color': '#0f7c44', 'stop-opacity': '0.05' }));
+    bandGrad.appendChild(svgEl('stop', { offset: '100%', 'stop-color': '#1659c7', 'stop-opacity': '0.10' }));
+    defs.appendChild(bandGrad);
+    svg.appendChild(defs);
+
     const yVals = [];
     for (let d = 1; d <= daysTotal; d++) {
       const md = `${pad2(doc.month)}-${pad2(d)}`;
@@ -408,9 +488,9 @@
         yVals.push(ns.tMin[md], ns.tMean[md], ns.tMax[md]);
       }
       if (state.showRecords) {
-        const r = state.climate.dailyRecords[md];
-        if (r && r.min !== null) yVals.push(r.min);
-        if (r && r.max !== null) yVals.push(r.max);
+        const r = getEffectiveDailyRecord(md, doc.year);
+        if (r.min !== null) yVals.push(r.min);
+        if (r.max !== null) yVals.push(r.max);
       }
     }
 
@@ -422,63 +502,91 @@
     const xOf = (day) => pad.left + ((day - 1) / Math.max(1, daysTotal - 1)) * plotW;
     const yOf = (val) => pad.top + ((yMax - val) / (yMax - yMin)) * tempH;
 
-    // Background (classic pogodaiklimat pale sky tint)
-    svg.appendChild(svgEl('rect', { x: 0, y: 0, width: W, height: H, fill: '#f0f8fd', rx: 8 }));
-    svg.appendChild(svgEl('rect', { x: pad.left, y: pad.top, width: plotW, height: tempH, fill: '#ffffff' }));
+    svg.appendChild(svgEl('rect', { x: 0, y: 0, width: W, height: H, fill: 'url(#chartBgGrad)', rx: 12 }));
+    svg.appendChild(svgEl('rect', { x: pad.left, y: pad.top, width: plotW, height: tempH, fill: '#ffffff', rx: 4 }));
 
-    // Horizontal grid lines every 5°C
     for (let v = yMin; v <= yMax; v += 5) {
       const y = yOf(v);
       const isZero = v === 0;
       svg.appendChild(svgEl('line', {
         x1: pad.left, y1: y, x2: pad.left + plotW, y2: y,
-        stroke: isZero ? '#7b95b3' : '#dde7f0',
+        stroke: isZero ? '#7c94b0' : '#e6eef7',
         'stroke-width': isZero ? 1.4 : 1,
-        'stroke-dasharray': isZero ? null : null,
+        'stroke-dasharray': isZero ? '4,3' : null,
       }));
       svg.appendChild(svgEl('text', {
         x: pad.left - 8, y: y + 4,
         'text-anchor': 'end',
-        fill: isZero ? '#162231' : '#53677d',
-        'font-size': 11.5,
+        fill: isZero ? '#0f1b2d' : '#60738b',
+        'font-family': 'JetBrains Mono, monospace',
+        'font-size': 11,
         'font-weight': isZero ? 700 : 500,
-      }, String(v)));
+      }, `${v}°`));
     }
 
-    // Vertical faint day grid + X axis ticks
-    const xAxisY = showPrecip ? (H - 10) : (tempBottom + 18);
+    const xAxisY = showPrecip ? (H - 9) : (tempBottom + 18);
     for (let d = 1; d <= daysTotal; d++) {
       const x = xOf(d);
       svg.appendChild(svgEl('line', {
         x1: x, y1: pad.top, x2: x, y2: tempBottom,
-        stroke: '#f1f5f9', 'stroke-width': 1,
+        stroke: '#f3f7fb', 'stroke-width': 1,
       }));
       svg.appendChild(svgEl('text', {
         x, y: xAxisY,
         'text-anchor': 'middle',
-        fill: '#41556b',
-        'font-size': 11,
+        fill: '#4b5f77',
+        'font-family': 'JetBrains Mono, monospace',
+        'font-size': 10.8,
         'font-weight': 500,
       }, String(d)));
     }
 
-    // Border around temp plot
     svg.appendChild(svgEl('rect', {
       x: pad.left, y: pad.top, width: plotW, height: tempH,
-      fill: 'none', stroke: '#b8c8db', 'stroke-width': 1,
+      fill: 'none', stroke: '#c7d6e8', 'stroke-width': 1, rx: 4,
     }));
 
-    // Helper to draw polylines breaking on null gaps
-    function drawSeries(points, color, width, dash = null) {
+    // Subtle diurnal envelope ribbon (Tmax..Tmin) split at gaps
+    let bandSeg = [];
+    const flushBand = () => {
+      if (bandSeg.length >= 2) {
+        const top = bandSeg.map((p) => `${p.x.toFixed(1)},${p.yMax.toFixed(1)}`);
+        const bot = [...bandSeg].reverse().map((p) => `${p.x.toFixed(1)},${p.yMin.toFixed(1)}`);
+        svg.appendChild(svgEl('polygon', {
+          points: top.concat(bot).join(' '),
+          fill: 'url(#diurnalBand)',
+          class: 'svg-pop',
+          style: '--delay: 260ms',
+        }));
+      }
+      bandSeg = [];
+    };
+    for (let d = 1; d <= daysTotal; d++) {
+      const item = enriched.find((x) => x.day === d);
+      if (item && item.tMax !== null && item.tMin !== null) {
+        bandSeg.push({ x: xOf(d), yMax: yOf(item.tMax), yMin: yOf(item.tMin) });
+      } else {
+        flushBand();
+      }
+    }
+    flushBand();
+
+    function drawSeries(points, color, width, animate = false, delayMs = 0) {
       let seg = [];
       const flush = () => {
         if (seg.length >= 2) {
-          svg.appendChild(svgEl('polyline', {
+          let len = 0;
+          for (let i = 1; i < seg.length; i++) {
+            len += Math.hypot(seg[i][0] - seg[i - 1][0], seg[i][1] - seg[i - 1][1]);
+          }
+          const pl = svgEl('polyline', {
             points: seg.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' '),
             fill: 'none', stroke: color, 'stroke-width': width,
             'stroke-linecap': 'round', 'stroke-linejoin': 'round',
-            'stroke-dasharray': dash,
-          }));
+            class: animate ? 'svg-draw' : null,
+            style: animate ? `--len:${Math.ceil(len + 10)};--delay:${delayMs}ms` : null,
+          });
+          svg.appendChild(pl);
         } else if (seg.length === 1) {
           svg.appendChild(svgEl('circle', { cx: seg[0][0], cy: seg[0][1], r: width + 1, fill: color }));
         }
@@ -501,36 +609,39 @@
         nMeanPts.push([xOf(d), yOf(ns.tMean[md])]);
         nMinPts.push([xOf(d), yOf(ns.tMin[md])]);
       }
-      drawSeries(nMaxPts, '#f29595', 1.35);
-      drawSeries(nMeanPts, '#5bd18c', 1.35);
-      drawSeries(nMinPts, '#6fb3fa', 1.35);
+      drawSeries(nMaxPts, '#f29b9b', 1.35);
+      drawSeries(nMeanPts, '#5cd18c', 1.35);
+      drawSeries(nMinPts, '#74b7fa', 1.35);
     }
 
-    // 2. Daily GSOD records (red & blue diamonds — iconic pogodaiklimat look)
+    // 2. Daily records (diamonds)
     if (state.showRecords) {
       for (let d = 1; d <= daysTotal; d++) {
         const md = `${pad2(doc.month)}-${pad2(d)}`;
-        const rec = state.climate.dailyRecords[md];
-        if (!rec) continue;
+        const rec = getEffectiveDailyRecord(md, doc.year);
         const x = xOf(d);
         if (rec.max !== null) {
           const y = yOf(rec.max);
           svg.appendChild(svgEl('polygon', {
             points: `${x},${y - 3.6} ${x + 3.6},${y} ${x},${y + 3.6} ${x - 3.6},${y}`,
             fill: '#e02424',
+            class: 'svg-pop',
+            style: `--delay:${120 + d * 12}ms`,
           }));
         }
         if (rec.min !== null) {
           const y = yOf(rec.min);
           svg.appendChild(svgEl('polygon', {
             points: `${x},${y - 3.6} ${x + 3.6},${y} ${x},${y + 3.6} ${x - 3.6},${y}`,
-            fill: '#1e5fd6',
+            fill: '#1659c7',
+            class: 'svg-pop',
+            style: `--delay:${120 + d * 12}ms`,
           }));
         }
       }
     }
 
-    // 3. Actual daily lines (thick red/green/blue)
+    // 3. Actual daily lines (animated draw-in!)
     const maxPts = [], meanPts = [], minPts = [];
     for (let d = 1; d <= daysTotal; d++) {
       const item = enriched.find((x) => x.day === d);
@@ -538,11 +649,11 @@
       meanPts.push(item && item.tMean !== null ? [xOf(d), yOf(item.tMean)] : null);
       minPts.push(item && item.tMin !== null ? [xOf(d), yOf(item.tMin)] : null);
     }
-    drawSeries(minPts, '#1557b0', 2.3);
-    drawSeries(meanPts, '#147a3d', 2.6);
-    drawSeries(maxPts, '#c92020', 2.3);
+    drawSeries(minPts, '#1659c7', 2.4, true, 40);
+    drawSeries(meanPts, '#0f7c44', 2.8, true, 120);
+    drawSeries(maxPts, '#cf2428', 2.4, true, 0);
 
-    // 4. Precipitation strip below temperature chart
+    // 4. Precipitation strip
     if (showPrecip) {
       const pTop = tempBottom + 14;
       const pH = H_PRECIP - 16;
@@ -550,36 +661,38 @@
       const maxP = Math.max(5, ...enriched.map((d) => d.precip || 0));
       const pCeil = Math.ceil(maxP / 5) * 5;
 
-      svg.appendChild(svgEl('rect', { x: pad.left, y: pTop, width: plotW, height: pH, fill: '#ffffff', stroke: '#b8c8db', 'stroke-width': 1 }));
-      svg.appendChild(svgEl('text', { x: pad.left - 8, y: pTop + 10, 'text-anchor': 'end', fill: '#53677d', 'font-size': 10.5 }, `${pCeil} мм`));
-      svg.appendChild(svgEl('text', { x: pad.left - 8, y: pBottom, 'text-anchor': 'end', fill: '#53677d', 'font-size': 10.5 }, '0'));
+      svg.appendChild(svgEl('rect', { x: pad.left, y: pTop, width: plotW, height: pH, fill: '#ffffff', stroke: '#c7d6e8', 'stroke-width': 1, rx: 4 }));
+      svg.appendChild(svgEl('text', { x: pad.left - 8, y: pTop + 11, 'text-anchor': 'end', fill: '#60738b', 'font-family': 'JetBrains Mono, monospace', 'font-size': 10 }, `${pCeil} мм`));
+      svg.appendChild(svgEl('text', { x: pad.left - 8, y: pBottom - 1, 'text-anchor': 'end', fill: '#60738b', 'font-family': 'JetBrains Mono, monospace', 'font-size': 10 }, '0'));
 
-      const barW = Math.max(6, Math.min(18, (plotW / daysTotal) * 0.56));
+      const barW = Math.max(7, Math.min(18, (plotW / daysTotal) * 0.56));
       enriched.forEach((d) => {
         if (!d.precip || d.precip <= 0) return;
-        const bh = Math.max(3, (d.precip / pCeil) * (pH - 12));
+        const bh = Math.max(4, (d.precip / pCeil) * (pH - 14));
         const x = xOf(d.day) - barW / 2;
         const y = pBottom - bh;
         svg.appendChild(svgEl('rect', {
-          x, y, width: barW, height: bh, rx: 2,
-          fill: d.snow ? '#0284c7' : '#2b7de9', opacity: 0.82,
+          x, y, width: barW, height: bh, rx: 3,
+          fill: d.snow ? '#0284c7' : '#2576e8',
+          class: 'svg-bar',
+          style: `--delay:${180 + d.day * 15}ms`,
         }));
         svg.appendChild(svgEl('text', {
           x: xOf(d.day), y: y - 3, 'text-anchor': 'middle',
-          fill: '#1e40af', 'font-size': 10, 'font-weight': 700,
+          fill: '#1e40af', 'font-family': 'JetBrains Mono, monospace', 'font-size': 9.8, 'font-weight': 700,
         }, d.precip.toFixed(1).replace(/\.0$/, '')));
       });
     }
 
-    // 5. Interactive vertical guide line + dots
+    // 5. Interactive vertical crosshair + glow dots
     const guideGroup = svgEl('g', { id: 'chartGuide', visibility: 'hidden' });
     const guideLine = svgEl('line', {
       x1: 0, y1: pad.top, x2: 0, y2: showPrecip ? (H - 22) : tempBottom,
-      stroke: '#1a4d7c', 'stroke-width': 1.2, 'stroke-dasharray': '3,3',
+      stroke: '#134a7d', 'stroke-width': 1.25, 'stroke-dasharray': '3,3',
     });
-    const dotMax = svgEl('circle', { r: 4.5, fill: '#c92020', stroke: '#fff', 'stroke-width': 1.5 });
-    const dotMean = svgEl('circle', { r: 4.5, fill: '#147a3d', stroke: '#fff', 'stroke-width': 1.5 });
-    const dotMin = svgEl('circle', { r: 4.5, fill: '#1557b0', stroke: '#fff', 'stroke-width': 1.5 });
+    const dotMax = svgEl('circle', { r: 5, fill: '#cf2428', stroke: '#fff', 'stroke-width': 2 });
+    const dotMean = svgEl('circle', { r: 5, fill: '#0f7c44', stroke: '#fff', 'stroke-width': 2 });
+    const dotMin = svgEl('circle', { r: 5, fill: '#1659c7', stroke: '#fff', 'stroke-width': 2 });
     guideGroup.appendChild(guideLine);
     guideGroup.appendChild(dotMax);
     guideGroup.appendChild(dotMean);
@@ -590,7 +703,7 @@
       const md = `${pad2(doc.month)}-${pad2(day)}`;
       const item = enriched.find((x) => x.day === day);
       const ns = getNormSet().daily;
-      const rec = state.climate.dailyRecords[md];
+      const rec = getEffectiveDailyRecord(md, doc.year);
       const x = xOf(day);
 
       guideGroup.setAttribute('visibility', 'visible');
@@ -613,12 +726,12 @@
       const dow = DOW_SHORT[new Date(doc.year, doc.month - 1, day).getDay()];
       let html = `<div class="tt-date">${day} ${MONTHS_GEN[doc.month - 1]} ${doc.year} (${dow})</div>`;
       if (item && item.obs > 0) {
-        html += `<div class="tt-row"><span class="tt-muted">Максимум:</span><span class="tt-red">${fmtT(item.tMax, true)}° <small class="tt-muted">(норма ${fmtT(ns.tMax[md], true)}°)</small></span></div>`;
-        html += `<div class="tt-row"><span class="tt-muted">Средняя:</span><span class="tt-green">${fmtT(item.tMean, true)}° <small class="tt-muted">(норма ${fmtT(ns.tMean[md], true)}°)</small></span></div>`;
-        html += `<div class="tt-row"><span class="tt-muted">Минимум:</span><span class="tt-blue">${fmtT(item.tMin, true)}° <small class="tt-muted">(норма ${fmtT(ns.tMin[md], true)}°)</small></span></div>`;
-        html += `<div class="tt-row"><span class="tt-muted">Отклонение:</span><span>${fmtAnom(item.anom)}°</span></div>`;
-        html += `<div class="tt-row"><span class="tt-muted">Осадки:</span><span>${item.precip !== null ? item.precip.toFixed(1) + ' мм' : '—'}${item.snow ? ` · снег ${item.snow} см` : ''}</span></div>`;
-        html += `<div class="tt-row"><span class="tt-muted">Сроков сводок:</span><span>${item.obs} из 8</span></div>`;
+        html += `<div class="tt-row"><span class="tt-muted">Максимум</span><span class="tt-val tt-red">${fmtT(item.tMax, true)}° <small class="tt-muted">(${fmtT(ns.tMax[md], true)}°)</small></span></div>`;
+        html += `<div class="tt-row"><span class="tt-muted">Средняя</span><span class="tt-val tt-green">${fmtT(item.tMean, true)}° <small class="tt-muted">(${fmtT(ns.tMean[md], true)}°)</small></span></div>`;
+        html += `<div class="tt-row"><span class="tt-muted">Минимум</span><span class="tt-val tt-blue">${fmtT(item.tMin, true)}° <small class="tt-muted">(${fmtT(ns.tMin[md], true)}°)</small></span></div>`;
+        html += `<div class="tt-row"><span class="tt-muted">Отклонение</span><span class="tt-val">${fmtAnom(item.anom)}°</span></div>`;
+        html += `<div class="tt-row"><span class="tt-muted">Осадки</span><span class="tt-val">${item.precip !== null ? item.precip.toFixed(1) + ' мм' : '—'}${item.snow ? ` · ❄ ${item.snow} см` : ''}</span></div>`;
+        html += `<div class="tt-row"><span class="tt-muted">Сводки</span><span class="tt-val">${item.obs} / 8 сроков</span></div>`;
       } else if (item) {
         html += `<div class="tt-muted">Нет синоптических сводок за этот день</div>`;
       } else {
@@ -626,8 +739,8 @@
       }
       if (rec && (rec.max !== null || rec.min !== null)) {
         html += `<div class="tt-sep"></div>`;
-        html += `<div class="tt-row"><span class="tt-muted">Рекорд макс (GSOD):</span><span class="tt-red">${fmtT(rec.max, true)}° (${rec.maxYear})</span></div>`;
-        html += `<div class="tt-row"><span class="tt-muted">Рекорд мин (GSOD):</span><span class="tt-blue">${fmtT(rec.min)}° (${rec.minYear})</span></div>`;
+        html += `<div class="tt-row"><span class="tt-muted">Рекорд макс</span><span class="tt-val tt-red">${fmtT(rec.max, true)}° (${rec.maxYear})</span></div>`;
+        html += `<div class="tt-row"><span class="tt-muted">Рекорд мин</span><span class="tt-val tt-blue">${fmtT(rec.min)}° (${rec.minYear})</span></div>`;
       }
       tooltip.innerHTML = html;
       tooltip.hidden = false;
@@ -635,17 +748,16 @@
       const wrap = $('tempChartWrap');
       const rect = svg.getBoundingClientRect();
       const px = pointerX !== null ? pointerX : (x / W) * rect.width;
-      const py = pointerY !== null ? pointerY : 26;
-      const ttW = tooltip.offsetWidth || 230;
-      const left = Math.max(8, Math.min(wrap.clientWidth - ttW - 8, px + (px > rect.width * 0.62 ? -ttW - 14 : 16)));
-      const top = Math.max(8, Math.min(rect.height - tooltip.offsetHeight - 8, py));
+      const py = pointerY !== null ? pointerY : 24;
+      const ttW = tooltip.offsetWidth || 235;
+      const left = Math.max(8, Math.min(wrap.clientWidth - ttW - 8, px + (px > rect.width * 0.58 ? -ttW - 14 : 16)));
+      const top = Math.max(8, Math.min(Math.max(8, rect.height - tooltip.offsetHeight - 8), py));
       tooltip.style.left = `${left}px`;
       tooltip.style.top = `${top}px`;
     }
 
     guideGroup._showDay = (d) => showDayTooltip(d);
 
-    // Transparent hit area for smooth pointer tracking
     const hit = svgEl('rect', {
       x: pad.left, y: pad.top, width: plotW, height: H - pad.top - 10,
       fill: 'transparent', style: 'cursor: crosshair;',
@@ -662,14 +774,14 @@
         tr.classList.toggle('row-active', Number(tr.dataset.day) === day);
       });
     };
-    hit.addEventListener('mousemove', onMove);
-    hit.addEventListener('touchstart', onMove, { passive: true });
-    hit.addEventListener('touchmove', onMove, { passive: true });
     const hideTip = () => {
       tooltip.hidden = true;
       guideGroup.setAttribute('visibility', 'hidden');
       document.querySelectorAll('#dailyTableBody tr.row-active').forEach((tr) => tr.classList.remove('row-active'));
     };
+    hit.addEventListener('mousemove', onMove);
+    hit.addEventListener('touchstart', onMove, { passive: true });
+    hit.addEventListener('touchmove', onMove, { passive: true });
     hit.addEventListener('mouseleave', hideTip);
     svg.addEventListener('mouseleave', hideTip);
     $('tempChartWrap').onmouseleave = hideTip;
@@ -681,9 +793,8 @@
     const normSet = getNormSet();
     const m = normSet.monthly;
     const recs = state.climate.monthlyRecords;
-    $('annualNormLabel').textContent = `Базовый период: ${normSet.label}`;
+    $('annualNormLabel').textContent = normSet.label;
 
-    // Temperature table
     const tRows = MONTHS_NOM.map((name, i) => {
       const r = recs[i];
       return `<tr>
@@ -725,12 +836,11 @@
           <td class="c-green">${fmtT(m.annualTMean, true)}</td>
           <td class="c-red">${fmtT(avgMaxYr, true)}</td>
           <td class="c-red">${fmtT(yrAbsMax.value, true)}<span class="yr-sub">${yrAbsMax.date}</span></td>
-          <td colspan="2" class="muted">Летопись 1879–1997 гг.</td>
+          <td colspan="2" class="muted">Летопись 1879–1997</td>
         </tr>
       </tbody>
     `;
 
-    // Precipitation table
     const pRows = MONTHS_NOM.map((name, i) => {
       const r = recs[i];
       return `<tr>
@@ -748,9 +858,9 @@
         <tr>
           <th>Месяц</th>
           <th>Норма (1961–1990)</th>
-          <th>Месячный минимум</th>
-          <th>Месячный максимум</th>
-          <th>Суточный максимум (GHCN)</th>
+          <th>Месячный мин</th>
+          <th>Месячный макс</th>
+          <th>Суточный макс (GHCN)</th>
         </tr>
       </thead>
       <tbody>
@@ -758,7 +868,7 @@
         <tr class="row-year">
           <td>Год</td>
           <td>${m.annualPrecip}</td>
-          <td colspan="2" class="muted">Ряд 1881–1991 гг.</td>
+          <td colspan="2" class="muted">Ряд 1881–1991</td>
           <td>${yrDMax.value} <span class="muted">(${yrDMax.date})</span></td>
         </tr>
       </tbody>
@@ -773,8 +883,8 @@
     svg.innerHTML = '';
 
     const m = getNormSet().monthly;
-    const W = 860, H = 300;
-    const pad = { top: 20, right: 48, bottom: 32, left: 44 };
+    const W = 880, H = 310;
+    const pad = { top: 20, right: 50, bottom: 32, left: 46 };
     const plotW = W - pad.left - pad.right;
     const plotH = H - pad.top - pad.bottom;
     svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
@@ -785,45 +895,57 @@
     const yT = (v) => pad.top + ((yMax - v) / (yMax - yMin)) * plotH;
     const yP = (v) => pad.top + plotH - (v / pMax) * plotH;
 
-    svg.appendChild(svgEl('rect', { x: 0, y: 0, width: W, height: H, fill: '#f8fbff', rx: 8 }));
-    svg.appendChild(svgEl('rect', { x: pad.left, y: pad.top, width: plotW, height: plotH, fill: '#fff', stroke: '#cbd5e1' }));
+    svg.appendChild(svgEl('rect', { x: 0, y: 0, width: W, height: H, fill: '#f4f9ff', rx: 12 }));
+    svg.appendChild(svgEl('rect', { x: pad.left, y: pad.top, width: plotW, height: plotH, fill: '#fff', stroke: '#c7d6e8', rx: 4 }));
 
     for (let v = yMin; v <= yMax; v += 5) {
       const y = yT(v);
       svg.appendChild(svgEl('line', {
         x1: pad.left, y1: y, x2: pad.left + plotW, y2: y,
-        stroke: v === 0 ? '#64748b' : '#e2e8f0', 'stroke-width': v === 0 ? 1.3 : 1,
+        stroke: v === 0 ? '#7c94b0' : '#e6eef7', 'stroke-width': v === 0 ? 1.3 : 1,
+        'stroke-dasharray': v === 0 ? '4,3' : null,
       }));
-      svg.appendChild(svgEl('text', { x: pad.left - 8, y: y + 4, 'text-anchor': 'end', fill: '#475569', 'font-size': 11 }, `${v}°`));
+      svg.appendChild(svgEl('text', { x: pad.left - 8, y: y + 4, 'text-anchor': 'end', fill: '#60738b', 'font-family': 'JetBrains Mono, monospace', 'font-size': 10.8 }, `${v}°`));
     }
 
     for (let p = 0; p <= pMax; p += 10) {
       const y = yP(p);
-      svg.appendChild(svgEl('text', { x: pad.left + plotW + 8, y: y + 4, 'text-anchor': 'start', fill: '#2b7de9', 'font-size': 10.5 }, `${p} мм`));
+      svg.appendChild(svgEl('text', { x: pad.left + plotW + 8, y: y + 4, 'text-anchor': 'start', fill: '#2576e8', 'font-family': 'JetBrains Mono, monospace', 'font-size': 10.2 }, `${p} мм`));
     }
 
-    // Precipitation bars
-    const bw = (plotW / 12) * 0.45;
+    const bw = (plotW / 12) * 0.44;
     m.precip.forEach((val, i) => {
       const x = xOf(i) - bw / 2;
       const y = yP(val);
-      svg.appendChild(svgEl('rect', { x, y, width: bw, height: pad.top + plotH - y, rx: 3, fill: '#bfdbfe', stroke: '#60a5fa', 'stroke-width': 0.8 }));
-      svg.appendChild(svgEl('text', { x: xOf(i), y: H - 10, 'text-anchor': 'middle', fill: '#334155', 'font-size': 12, 'font-weight': 600 }, MONTHS_SHORT[i]));
+      svg.appendChild(svgEl('rect', {
+        x, y, width: bw, height: pad.top + plotH - y, rx: 4,
+        fill: '#bfdbfe', stroke: '#60a5fa', 'stroke-width': 0.8,
+        class: 'svg-bar', style: `--delay:${i * 30}ms`,
+      }));
+      svg.appendChild(svgEl('text', { x: xOf(i), y: H - 10, 'text-anchor': 'middle', fill: '#33465d', 'font-size': 12, 'font-weight': 600 }, MONTHS_SHORT[i]));
     });
 
-    // Temp curves
-    const mkLine = (arr, color, w) => {
-      const pts = arr.map((v, i) => `${xOf(i).toFixed(1)},${yT(v).toFixed(1)}`).join(' ');
-      svg.appendChild(svgEl('polyline', { points: pts, fill: 'none', stroke: color, 'stroke-width': w, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
-      arr.forEach((v, i) => {
-        svg.appendChild(svgEl('circle', { cx: xOf(i), cy: yT(v), r: 3.5, fill: color, stroke: '#fff', 'stroke-width': 1 }));
+    const mkLine = (arr, color, w, delay) => {
+      const pts = arr.map((v, i) => [xOf(i), yT(v)]);
+      let len = 0;
+      for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+      svg.appendChild(svgEl('polyline', {
+        points: pts.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' '),
+        fill: 'none', stroke: color, 'stroke-width': w, 'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+        class: 'svg-draw', style: `--len:${Math.ceil(len + 10)};--delay:${delay}ms`,
+      }));
+      pts.forEach((p, i) => {
+        svg.appendChild(svgEl('circle', {
+          cx: p[0], cy: p[1], r: 3.8, fill: color, stroke: '#fff', 'stroke-width': 1.4,
+          class: 'svg-pop', style: `--delay:${250 + i * 25}ms`,
+        }));
       });
     };
-    mkLine(m.tMin, '#1557b0', 2.2);
-    mkLine(m.tMean, '#147a3d', 2.6);
-    mkLine(m.tMax, '#c92020', 2.2);
+    mkLine(m.tMin, '#1659c7', 2.3, 60);
+    mkLine(m.tMean, '#0f7c44', 2.8, 120);
+    mkLine(m.tMax, '#cf2428', 2.3, 0);
 
-    // Hover columns
+    const hideAnn = () => { tooltip.hidden = true; };
     for (let i = 0; i < 12; i++) {
       const hit = svgEl('rect', {
         x: pad.left + (i / 12) * plotW, y: pad.top, width: plotW / 12, height: plotH,
@@ -833,23 +955,24 @@
         const rect = svg.getBoundingClientRect();
         tooltip.innerHTML = `
           <div class="tt-date">${MONTHS_NOM[i]}</div>
-          <div class="tt-row"><span class="tt-muted">Средн. макс:</span><span class="tt-red">${fmtT(m.tMax[i], true)}°</span></div>
-          <div class="tt-row"><span class="tt-muted">Средняя:</span><span class="tt-green">${fmtT(m.tMean[i], true)}°</span></div>
-          <div class="tt-row"><span class="tt-muted">Средн. мин:</span><span class="tt-blue">${fmtT(m.tMin[i])}°</span></div>
-          <div class="tt-row"><span class="tt-muted">Норма осадков:</span><span>${m.precip[i]} мм</span></div>
+          <div class="tt-row"><span class="tt-muted">Средн. макс</span><span class="tt-val tt-red">${fmtT(m.tMax[i], true)}°</span></div>
+          <div class="tt-row"><span class="tt-muted">Средняя</span><span class="tt-val tt-green">${fmtT(m.tMean[i], true)}°</span></div>
+          <div class="tt-row"><span class="tt-muted">Средн. мин</span><span class="tt-val tt-blue">${fmtT(m.tMin[i])}°</span></div>
+          <div class="tt-row"><span class="tt-muted">Осадки (норма)</span><span class="tt-val">${m.precip[i]} мм</span></div>
         `;
         tooltip.hidden = false;
         const px = ev.clientX - rect.left;
-        const ttW = tooltip.offsetWidth || 200;
+        const ttW = tooltip.offsetWidth || 210;
         tooltip.style.left = `${Math.max(8, Math.min($('annualChartWrap').clientWidth - ttW - 8, px + (px > rect.width * 0.6 ? -ttW - 14 : 14)))}px`;
         tooltip.style.top = `14px`;
       });
-      hit.addEventListener('mouseleave', () => { tooltip.hidden = true; });
+      hit.addEventListener('mouseleave', hideAnn);
       svg.appendChild(hit);
     }
+    $('annualChartWrap').onmouseleave = hideAnn;
   }
 
-  /* ===================== TAB 3: CHRONICLE 1879-2026 ===================== */
+  /* ===================== TAB 3: CHRONICLE (DYNAMIC YEARS) ===================== */
   function renderChronicleTab() {
     const sel = $('chronMonthSelect');
     if (!sel.options.length) {
@@ -873,7 +996,6 @@
       const v = arr[mIdx];
       if (v !== null && v !== undefined) points.push({ year: Number(yr), val: v, modern: false });
     }
-    // Append any completed 2026+ months from index.json!
     for (const m of state.index.months) {
       if (m.month === state.chronMonth && m.tMean !== null && m.daysCount >= 15) {
         points.push({ year: m.year, val: m.tMean, modern: true, complete: m.complete });
@@ -881,21 +1003,21 @@
     }
     points.sort((a, b) => a.year - b.year);
 
+    const maxYr = Math.max(2026, ...state.index.months.map((m) => m.year));
     const normT = getNormSet().monthly.tMean[mIdx];
-    $('chronTitle').textContent = `Летопись: ${MONTHS_NOM[mIdx].toLowerCase()} в Караколе (1879–2026)`;
-    $('chronLead').textContent = `Среднемесячная температура воздуха за ${points.length} лет наблюдений (1879–1997 из летописи pogodaiklimat.ru + современные данные 2026 г.). Норма (${state.normPeriod}): ${fmtT(normT, true)}°.`;
+    $('chronTitle').textContent = `Летопись: ${MONTHS_NOM[mIdx].toLowerCase()} (1879–${maxYr})`;
+    $('chronLead').textContent = `Среднемесячная температура за ${points.length} лет наблюдений (1879–1997 + автоматический архив с 2026 г.). Норма (${state.normPeriod}): ${fmtT(normT, true)}°.`;
     $('chronChartTitle').textContent = `Температура ${MONTHS_GEN[mIdx]} по годам`;
-    $('chronStats').textContent = `Всего лет: ${points.length}`;
+    $('chronStats').textContent = `${points.length} лет`;
 
-    // Rankings tables
     const sortedWarm = [...points].sort((a, b) => b.val - a.val).slice(0, 12);
     const sortedCold = [...points].sort((a, b) => a.val - b.val).slice(0, 12);
     const mkRank = (rows) => `
-      <thead><tr><th>#</th><th>Год</th><th>Средняя T</th><th>Откл. от нормы</th></tr></thead>
+      <thead><tr><th>#</th><th>Год</th><th>Средняя T</th><th>Откл.</th></tr></thead>
       <tbody>
         ${rows.map((r, i) => {
           const an = Number((r.val - normT).toFixed(1));
-          return `<tr class="${r.modern ? 'row-2026' : ''}">
+          return `<tr class="${r.modern ? 'row-modern' : ''}">
             <td>${i + 1}</td>
             <td>${r.year}${r.modern ? ' ★' : ''}</td>
             <td class="${an >= 0 ? 'c-red' : 'c-blue'}">${fmtT(r.val, true)}°</td>
@@ -907,12 +1029,11 @@
     $('rankWarmTable').innerHTML = mkRank(sortedWarm);
     $('rankColdTable').innerHTML = mkRank(sortedCold);
 
-    // SVG Chronicle bar/anomaly chart
     const svg = $('chronChart');
     const tooltip = $('chronTooltip');
     svg.innerHTML = '';
-    const W = 860, H = 290;
-    const pad = { top: 20, right: 20, bottom: 32, left: 46 };
+    const W = 880, H = 300;
+    const pad = { top: 20, right: 22, bottom: 32, left: 46 };
     const plotW = W - pad.left - pad.right;
     const plotH = H - pad.top - pad.bottom;
     svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
@@ -920,70 +1041,69 @@
     const vals = points.map((p) => p.val);
     const yMin = Math.floor((Math.min(...vals, normT) - 1.5) / 2) * 2;
     const yMax = Math.ceil((Math.max(...vals, normT) + 1.5) / 2) * 2;
-    const minYr = 1879, maxYr = Math.max(2026, ...points.map((p) => p.year));
+    const minYr = 1879;
 
-    const xOf = (yr) => pad.left + ((yr - minYr) / (maxYr - minYr)) * plotW;
+    const xOf = (yr) => pad.left + ((yr - minYr) / Math.max(1, maxYr - minYr)) * plotW;
     const yOf = (v) => pad.top + ((yMax - v) / (yMax - yMin)) * plotH;
 
-    svg.appendChild(svgEl('rect', { x: 0, y: 0, width: W, height: H, fill: '#f8fbff', rx: 8 }));
-    svg.appendChild(svgEl('rect', { x: pad.left, y: pad.top, width: plotW, height: plotH, fill: '#fff', stroke: '#cbd5e1' }));
+    svg.appendChild(svgEl('rect', { x: 0, y: 0, width: W, height: H, fill: '#f4f9ff', rx: 12 }));
+    svg.appendChild(svgEl('rect', { x: pad.left, y: pad.top, width: plotW, height: plotH, fill: '#fff', stroke: '#c7d6e8', rx: 4 }));
 
-    // Shade 1998-2025 international reporting gap
     const gx1 = xOf(1998), gx2 = xOf(2025);
     svg.appendChild(svgEl('rect', { x: gx1, y: pad.top, width: Math.max(2, gx2 - gx1), height: plotH, fill: '#f1f5f9' }));
     svg.appendChild(svgEl('text', {
       x: (gx1 + gx2) / 2, y: pad.top + 16, 'text-anchor': 'middle',
-      fill: '#94a3b8', 'font-size': 10,
-    }, '1998–2025 нет данных'));
+      fill: '#94a3b8', 'font-size': 10, 'font-weight': 600,
+    }, '1998–2025 нет сводок'));
 
     const step = (yMax - yMin) > 12 ? 2 : 1;
     for (let v = yMin; v <= yMax; v += step) {
       const y = yOf(v);
       svg.appendChild(svgEl('line', { x1: pad.left, y1: y, x2: pad.left + plotW, y2: y, stroke: '#edf2f7' }));
-      svg.appendChild(svgEl('text', { x: pad.left - 8, y: y + 4, 'text-anchor': 'end', fill: '#475569', 'font-size': 11 }, `${v}°`));
+      svg.appendChild(svgEl('text', { x: pad.left - 8, y: y + 4, 'text-anchor': 'end', fill: '#60738b', 'font-family': 'JetBrains Mono, monospace', 'font-size': 10.8 }, `${v}°`));
     }
 
     for (let yr = 1880; yr <= maxYr; yr += 20) {
-      const x = xOf(yr);
-      svg.appendChild(svgEl('text', { x, y: H - 10, 'text-anchor': 'middle', fill: '#475569', 'font-size': 11 }, String(yr)));
+      svg.appendChild(svgEl('text', { x: xOf(yr), y: H - 10, 'text-anchor': 'middle', fill: '#4b5f77', 'font-family': 'JetBrains Mono, monospace', 'font-size': 10.8 }, String(yr)));
     }
 
-    // Norm line
     const yNorm = yOf(normT);
     svg.appendChild(svgEl('line', {
       x1: pad.left, y1: yNorm, x2: pad.left + plotW, y2: yNorm,
-      stroke: '#147a3d', 'stroke-width': 1.6, 'stroke-dasharray': '5,4',
+      stroke: '#0f7c44', 'stroke-width': 1.6, 'stroke-dasharray': '5,4',
     }));
 
-    // Bars relative to norm
-    const barW = Math.max(2.6, (plotW / (maxYr - minYr)) * 0.72);
-    points.forEach((p) => {
+    const barW = Math.max(2.8, (plotW / (maxYr - minYr)) * 0.72);
+    const hideCh = () => { tooltip.hidden = true; };
+    points.forEach((p, idx) => {
       const x = xOf(p.year) - barW / 2;
       const yv = yOf(p.val);
       const top = Math.min(yv, yNorm);
-      const h = Math.max(2, Math.abs(yv - yNorm));
+      const h = Math.max(2.5, Math.abs(yv - yNorm));
       const color = p.modern ? '#f59e0b' : (p.val >= normT ? '#dc2626' : '#2563eb');
       const rect = svgEl('rect', {
-        x, y: top, width: p.modern ? Math.max(barW + 2, 6) : barW, height: h,
-        fill: color, opacity: p.modern ? 1 : 0.78, rx: 1, style: 'cursor: pointer;',
+        x, y: top, width: p.modern ? Math.max(barW + 2.5, 6.5) : barW, height: h,
+        fill: color, opacity: p.modern ? 1 : 0.8, rx: 1.5, style: `cursor: pointer; --delay:${Math.min(450, idx * 3)}ms`,
+        class: 'svg-pop',
       });
       rect.addEventListener('mousemove', (ev) => {
         const sRect = svg.getBoundingClientRect();
         const an = Number((p.val - normT).toFixed(1));
         tooltip.innerHTML = `
-          <div class="tt-date">${MONTHS_NOM[mIdx]} ${p.year} г.${p.modern ? ' (текущий ряд)' : ''}</div>
-          <div class="tt-row"><span class="tt-muted">Средняя T:</span><span><strong>${fmtT(p.val, true)}°</strong></span></div>
-          <div class="tt-row"><span class="tt-muted">Откл. от нормы:</span><span>${fmtAnom(an)}°</span></div>
+          <div class="tt-date">${MONTHS_NOM[mIdx]} ${p.year} г.${p.modern ? ' ★' : ''}</div>
+          <div class="tt-row"><span class="tt-muted">Средняя T</span><span class="tt-val"><strong>${fmtT(p.val, true)}°</strong></span></div>
+          <div class="tt-row"><span class="tt-muted">Откл. от нормы</span><span class="tt-val">${fmtAnom(an)}°</span></div>
         `;
         tooltip.hidden = false;
         const px = ev.clientX - sRect.left;
-        const ttW = tooltip.offsetWidth || 190;
+        const ttW = tooltip.offsetWidth || 195;
         tooltip.style.left = `${Math.max(8, Math.min($('chronChartWrap').clientWidth - ttW - 8, px + (px > sRect.width * 0.65 ? -ttW - 12 : 12)))}px`;
         tooltip.style.top = `14px`;
       });
-      rect.addEventListener('mouseleave', () => { tooltip.hidden = true; });
+      rect.addEventListener('mouseleave', hideCh);
       svg.appendChild(rect);
     });
+    $('chronChartWrap').onmouseleave = hideCh;
   }
 
   /* ===================== NAVIGATION & EVENTS ===================== */
@@ -1003,7 +1123,6 @@
   }
 
   function setupEvents() {
-    // Tabs
     document.querySelectorAll('.tab').forEach((btn) => {
       btn.addEventListener('click', () => {
         const target = btn.dataset.tab;
@@ -1012,6 +1131,7 @@
           b.classList.toggle('active', active);
           b.setAttribute('aria-selected', String(active));
         });
+        positionGlider('mainTabs', 'tabGlider', '.tab.active');
         document.querySelectorAll('.tab-panel').forEach((sec) => {
           const match = sec.id === `tab-${target}`;
           sec.hidden = !match;
@@ -1022,20 +1142,21 @@
       });
     });
 
-    // Norm switcher
     document.querySelectorAll('.seg-btn').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.norm === state.normPeriod);
       btn.addEventListener('click', () => {
         state.normPeriod = btn.dataset.norm;
         localStorage.setItem('karakol-norm', state.normPeriod);
         document.querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+        positionGlider('normSeg', 'segGlider', '.seg-btn.active');
         if (state.lastDoc) renderMonitor(state.lastDoc);
         if (!$('tab-climate').hidden) renderClimateTab();
         if (!$('tab-chronicle').hidden) renderChronicleTab();
       });
     });
 
-    // Month dropdown form
+    window.addEventListener('resize', updateAllGliders);
+
     $('monthForm').addEventListener('submit', (e) => {
       e.preventDefault();
       const key = `${$('selectYear').value}-${pad2($('selectMonth').value)}`;
@@ -1046,7 +1167,6 @@
       }
     });
 
-    // Chart layer toggles
     $('toggleNormals').addEventListener('change', (e) => {
       state.showNormals = e.target.checked;
       if (state.lastEnriched) renderTemperatureChart(state.lastEnriched, state.lastDoc);
@@ -1060,11 +1180,12 @@
       if (state.lastEnriched) renderTemperatureChart(state.lastEnriched, state.lastDoc);
     });
 
-    // Local manual live-refresh button (only visible on localhost)
     $('refreshBtn').addEventListener('click', async () => {
       const btn = $('refreshBtn');
+      const label = btn.querySelector('span');
       btn.disabled = true;
-      btn.textContent = 'Обновляю…';
+      btn.classList.add('spinning');
+      label.textContent = 'Обновляю…';
       try {
         const resp = await fetch('/api/refresh', { method: 'POST' });
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
@@ -1072,17 +1193,23 @@
         state.index = await fetchJson('./data/index.json');
         renderTopBar();
         await selectMonthKey(state.currentKey, false);
-        btn.textContent = 'Готово ✓';
-        setTimeout(() => { btn.textContent = 'Обновить'; btn.disabled = false; }, 1600);
+        btn.classList.remove('spinning');
+        label.textContent = 'Готово ✓';
+        setTimeout(() => { label.textContent = 'Обновить'; btn.disabled = false; }, 1600);
       } catch (err) {
-        btn.textContent = 'Ошибка';
-        setTimeout(() => { btn.textContent = 'Обновить'; btn.disabled = false; }, 2000);
+        btn.classList.remove('spinning');
+        label.textContent = 'Ошибка';
+        setTimeout(() => { label.textContent = 'Обновить'; btn.disabled = false; }, 2000);
       }
     });
   }
 
   async function init() {
     setupEvents();
+    requestAnimationFrame(updateAllGliders);
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(updateAllGliders);
+    }
     try {
       const [climate, index] = await Promise.all([
         fetchJson('./data/climate.json'),
