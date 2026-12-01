@@ -106,33 +106,63 @@
 
   /**
    * Combines historical NOAA GSOD daily records (1961, 1973-1997) with modern
-   * accumulated station 36948 records (2026+) stored in index.json.
-   * For a given viewing year, modern records from OTHER years (or all-time) are merged transparently.
+   * accumulated station 36948 records (2026+) INCLUDING the currently viewed year —
+   * just like pogodaiklimat.ru, so broken records move the red/blue diamonds onto the curve.
+   * Also preserves the previous record (excluding current year) for tooltips and ▲/▼ badges.
    */
-  function getEffectiveDailyRecord(md, viewingYear = null) {
+  function getEffectiveDailyRecord(md, viewingYear = null, currentDayItem = null) {
     const gsod = state.climate.dailyRecords[md] || { min: null, minYear: null, max: null, maxYear: null, n: 0 };
     const mod = (state.index.modernDailyRecords && state.index.modernDailyRecords[md]) || null;
 
-    let min = gsod.min, minYear = gsod.minYear, minSrc = 'GSOD';
-    let max = gsod.max, maxYear = gsod.maxYear, maxSrc = 'GSOD';
+    // 1. Prior record (all years except viewingYear)
+    let prevMin = gsod.min, prevMinYear = gsod.minYear, prevMinSrc = 'GSOD';
+    let prevMax = gsod.max, prevMaxYear = gsod.maxYear, prevMaxSrc = 'GSOD';
 
     if (mod) {
-      if (mod.min !== null && (viewingYear === null || mod.minYear !== viewingYear)) {
-        if (min === null || mod.min < min) {
-          min = mod.min;
-          minYear = mod.minYear;
-          minSrc = 'ст. 36948';
-        }
+      if (mod.min !== null && mod.minYear !== viewingYear && (prevMin === null || mod.min < prevMin)) {
+        prevMin = mod.min; prevMinYear = mod.minYear; prevMinSrc = 'ст. 36948';
       }
-      if (mod.max !== null && (viewingYear === null || mod.maxYear !== viewingYear)) {
-        if (max === null || mod.max > max) {
-          max = mod.max;
-          maxYear = mod.maxYear;
-          maxSrc = 'ст. 36948';
-        }
+      if (mod.max !== null && mod.maxYear !== viewingYear && (prevMax === null || mod.max > prevMax)) {
+        prevMax = mod.max; prevMaxYear = mod.maxYear; prevMaxSrc = 'ст. 36948';
       }
     }
-    return { min, minYear, minSrc, max, maxYear, maxSrc, gsodMin: gsod.min, gsodMax: gsod.max };
+
+    // 2. All-time record (including modernDailyRecords & current day's live reading)
+    let min = prevMin, minYear = prevMinYear, minSrc = prevMinSrc;
+    let max = prevMax, maxYear = prevMaxYear, maxSrc = prevMaxSrc;
+
+    const considerMin = (val, yr, src) => {
+      if (val !== null && val !== undefined && (min === null || val < min)) {
+        min = val; minYear = yr; minSrc = src;
+      }
+    };
+    const considerMax = (val, yr, src) => {
+      if (val !== null && val !== undefined && (max === null || val > max)) {
+        max = val; maxYear = yr; maxSrc = src;
+      }
+    };
+
+    if (mod) {
+      considerMin(mod.min, mod.minYear, 'ст. 36948');
+      considerMax(mod.max, mod.maxYear, 'ст. 36948');
+    }
+    if (currentDayItem && viewingYear !== null) {
+      considerMin(currentDayItem.tMin, viewingYear, 'ст. 36948');
+      considerMax(currentDayItem.tMax, viewingYear, 'ст. 36948');
+    }
+
+    const brokenMaxThisYear = viewingYear !== null && currentDayItem && currentDayItem.tMax !== null
+      && prevMax !== null && currentDayItem.tMax > prevMax;
+    const brokenMinThisYear = viewingYear !== null && currentDayItem && currentDayItem.tMin !== null
+      && prevMin !== null && currentDayItem.tMin < prevMin;
+
+    return {
+      min, minYear, minSrc,
+      max, maxYear, maxSrc,
+      prevMin, prevMinYear, prevMinSrc,
+      prevMax, prevMaxYear, prevMaxSrc,
+      brokenMaxThisYear, brokenMinThisYear,
+    };
   }
 
   function computeMonthRank(monthNum, tMean, currentYear) {
@@ -337,10 +367,10 @@
       const nMin = normDailyMin[md];
       const nMean = normDailyMean[md];
       const nMax = normDailyMax[md];
-      const rec = getEffectiveDailyRecord(md, year);
+      const rec = getEffectiveDailyRecord(md, year, d);
       const anom = d.tMean !== null && nMean !== undefined ? Number((d.tMean - nMean).toFixed(1)) : null;
-      const beatsRecMax = d.tMax !== null && rec.max !== null && d.tMax > rec.max;
-      const beatsRecMin = d.tMin !== null && rec.min !== null && d.tMin < rec.min;
+      const beatsRecMax = rec.brokenMaxThisYear;
+      const beatsRecMin = rec.brokenMinThisYear;
       return { ...d, md, nMin, nMean, nMax, rec, anom, beatsRecMax, beatsRecMin };
     });
 
@@ -357,10 +387,10 @@
           : '');
 
       const maxRecBadge = d.beatsRecMax
-        ? `<span class="rec-mark rec-mark-hi" title="Выше прежнего рекорда дня (${d.rec.maxSrc} ${d.rec.maxYear}): ${fmtT(d.rec.max, true)}°">▲</span>`
+        ? `<span class="rec-mark rec-mark-hi" title="Новый максимум дня (прежний ${d.rec.prevMaxSrc} ${d.rec.prevMaxYear}: ${fmtT(d.rec.prevMax, true)}°)">▲</span>`
         : '';
       const minRecBadge = d.beatsRecMin
-        ? `<span class="rec-mark rec-mark-lo" title="Ниже прежнего рекорда дня (${d.rec.minSrc} ${d.rec.minYear}): ${fmtT(d.rec.min)}°">▼</span>`
+        ? `<span class="rec-mark rec-mark-lo" title="Новый минимум дня (прежний ${d.rec.prevMinSrc} ${d.rec.prevMinYear}: ${fmtT(d.rec.prevMin)}°)">▼</span>`
         : '';
 
       const precipStr = d.precip === null
@@ -488,7 +518,7 @@
         yVals.push(ns.tMin[md], ns.tMean[md], ns.tMax[md]);
       }
       if (state.showRecords) {
-        const r = getEffectiveDailyRecord(md, doc.year);
+        const r = getEffectiveDailyRecord(md, doc.year, item || null);
         if (r.min !== null) yVals.push(r.min);
         if (r.max !== null) yVals.push(r.max);
       }
@@ -614,34 +644,7 @@
       drawSeries(nMinPts, '#74b7fa', 1.35);
     }
 
-    // 2. Daily records (diamonds)
-    if (state.showRecords) {
-      for (let d = 1; d <= daysTotal; d++) {
-        const md = `${pad2(doc.month)}-${pad2(d)}`;
-        const rec = getEffectiveDailyRecord(md, doc.year);
-        const x = xOf(d);
-        if (rec.max !== null) {
-          const y = yOf(rec.max);
-          svg.appendChild(svgEl('polygon', {
-            points: `${x},${y - 3.6} ${x + 3.6},${y} ${x},${y + 3.6} ${x - 3.6},${y}`,
-            fill: '#e02424',
-            class: 'svg-pop',
-            style: `--delay:${120 + d * 12}ms`,
-          }));
-        }
-        if (rec.min !== null) {
-          const y = yOf(rec.min);
-          svg.appendChild(svgEl('polygon', {
-            points: `${x},${y - 3.6} ${x + 3.6},${y} ${x},${y + 3.6} ${x - 3.6},${y}`,
-            fill: '#1659c7',
-            class: 'svg-pop',
-            style: `--delay:${120 + d * 12}ms`,
-          }));
-        }
-      }
-    }
-
-    // 3. Actual daily lines (animated draw-in!)
+    // 2. Actual daily lines (animated draw-in!)
     const maxPts = [], meanPts = [], minPts = [];
     for (let d = 1; d <= daysTotal; d++) {
       const item = enriched.find((x) => x.day === d);
@@ -652,6 +655,40 @@
     drawSeries(minPts, '#1659c7', 2.4, true, 40);
     drawSeries(meanPts, '#0f7c44', 2.8, true, 120);
     drawSeries(maxPts, '#cf2428', 2.4, true, 0);
+
+    // 3. Daily records (diamonds drawn above lines — moved onto curve with crisp white ring when broken)
+    if (state.showRecords) {
+      for (let d = 1; d <= daysTotal; d++) {
+        const md = `${pad2(doc.month)}-${pad2(d)}`;
+        const item = enriched.find((x) => x.day === d) || null;
+        const rec = getEffectiveDailyRecord(md, doc.year, item);
+        const x = xOf(d);
+        if (rec.max !== null) {
+          const y = yOf(rec.max);
+          const r = rec.brokenMaxThisYear ? 4.6 : 3.6;
+          svg.appendChild(svgEl('polygon', {
+            points: `${x},${y - r} ${x + r},${y} ${x},${y + r} ${x - r},${y}`,
+            fill: '#e02424',
+            stroke: rec.brokenMaxThisYear ? '#ffffff' : null,
+            'stroke-width': rec.brokenMaxThisYear ? 1.5 : null,
+            class: 'svg-pop',
+            style: `--delay:${120 + d * 12}ms`,
+          }));
+        }
+        if (rec.min !== null) {
+          const y = yOf(rec.min);
+          const r = rec.brokenMinThisYear ? 4.6 : 3.6;
+          svg.appendChild(svgEl('polygon', {
+            points: `${x},${y - r} ${x + r},${y} ${x},${y + r} ${x - r},${y}`,
+            fill: '#1659c7',
+            stroke: rec.brokenMinThisYear ? '#ffffff' : null,
+            'stroke-width': rec.brokenMinThisYear ? 1.5 : null,
+            class: 'svg-pop',
+            style: `--delay:${120 + d * 12}ms`,
+          }));
+        }
+      }
+    }
 
     // 4. Precipitation strip
     if (showPrecip) {
@@ -701,9 +738,9 @@
 
     function showDayTooltip(day, pointerX = null, pointerY = null) {
       const md = `${pad2(doc.month)}-${pad2(day)}`;
-      const item = enriched.find((x) => x.day === day);
+      const item = enriched.find((x) => x.day === day) || null;
       const ns = getNormSet().daily;
-      const rec = getEffectiveDailyRecord(md, doc.year);
+      const rec = getEffectiveDailyRecord(md, doc.year, item);
       const x = xOf(day);
 
       guideGroup.setAttribute('visibility', 'visible');
@@ -739,8 +776,14 @@
       }
       if (rec && (rec.max !== null || rec.min !== null)) {
         html += `<div class="tt-sep"></div>`;
-        html += `<div class="tt-row"><span class="tt-muted">Рекорд макс</span><span class="tt-val tt-red">${fmtT(rec.max, true)}° (${rec.maxYear})</span></div>`;
-        html += `<div class="tt-row"><span class="tt-muted">Рекорд мин</span><span class="tt-val tt-blue">${fmtT(rec.min)}° (${rec.minYear})</span></div>`;
+        const maxExtra = rec.brokenMaxThisYear && rec.prevMax !== null
+          ? ` <small class="tt-muted">(было ${fmtT(rec.prevMax, true)}° · ${rec.prevMaxYear})</small>`
+          : '';
+        const minExtra = rec.brokenMinThisYear && rec.prevMin !== null
+          ? ` <small class="tt-muted">(было ${fmtT(rec.prevMin)}° · ${rec.prevMinYear})</small>`
+          : '';
+        html += `<div class="tt-row"><span class="tt-muted">Рекорд макс</span><span class="tt-val tt-red">${fmtT(rec.max, true)}° (${rec.maxYear}${rec.brokenMaxThisYear ? ' ★' : ''})${maxExtra}</span></div>`;
+        html += `<div class="tt-row"><span class="tt-muted">Рекорд мин</span><span class="tt-val tt-blue">${fmtT(rec.min)}° (${rec.minYear}${rec.brokenMinThisYear ? ' ★' : ''})${minExtra}</span></div>`;
       }
       tooltip.innerHTML = html;
       tooltip.hidden = false;
