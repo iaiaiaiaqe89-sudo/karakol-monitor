@@ -283,7 +283,29 @@
       : `Оперативные данные за 1–${summary.daysExpected} ${MONTHS_GEN[mIdx]} ${year} г. (обновлено ${doc.updatedLocal})`;
     $('monitorSubtitle').textContent = `${statusPart} · Базовая норма: ${normSet.label}.`;
 
-    const monthAnom = summary.tMean !== null ? Number((summary.tMean - normT).toFixed(1)) : null;
+    // For an in-progress month, compute anomaly against the mean daily normal of the elapsed observed days
+    // (just like pogodaiklimat.ru), since early/late month norms differ significantly in transition months.
+    const observedNorms = [];
+    const observedAnoms = [];
+    for (const d of days) {
+      if (d.tMean !== null) {
+        const md = `${pad2(month)}-${pad2(d.day)}`;
+        const nd = normDailyMean[md];
+        if (nd !== undefined) {
+          observedNorms.push(nd);
+          observedAnoms.push(d.tMean - nd);
+        }
+      }
+    }
+    const isPartialMonth = !summary.complete;
+    const periodNormT = observedNorms.length
+      ? Number((observedNorms.reduce((a, b) => a + b, 0) / observedNorms.length).toFixed(1))
+      : normT;
+    const monthAnom = isPartialMonth
+      ? (observedAnoms.length ? Number((observedAnoms.reduce((a, b) => a + b, 0) / observedAnoms.length).toFixed(1)) : null)
+      : (summary.tMean !== null ? Number((summary.tMean - normT).toFixed(1)) : null);
+    const effectiveNormT = isPartialMonth ? periodNormT : normT;
+
     const precipPct = normP > 0 && summary.precip !== null ? Math.round((summary.precip / normP) * 100) : null;
     const rank = summary.complete ? computeMonthRank(month, summary.tMean, year) : null;
 
@@ -295,8 +317,8 @@
         cls: anomClass(monthAnom),
         accent: monthAnom > 1 ? '#cf2428' : (monthAnom < -1 ? '#1659c7' : '#0f7c44'),
         sub: monthAnom !== null
-          ? `<span class="badge-anom ${badgeClass(monthAnom)}">${fmtAnom(monthAnom)}°</span> от нормы (${fmtT(normT, true)}°)`
-          : `Норма: ${fmtT(normT, true)}°`,
+          ? `<span class="badge-anom ${badgeClass(monthAnom)}">${fmtAnom(monthAnom)}°</span> ${isPartialMonth ? 'от нормы дней' : 'от нормы'} (${fmtT(effectiveNormT, true)}°)`
+          : `Норма: ${fmtT(effectiveNormT, true)}°`,
       },
       {
         label: 'Сумма осадков',
@@ -342,9 +364,14 @@
       }
     }
 
-    const p1 = `Норма среднемесячной температуры ${MONTHS_GEN[mIdx]} (${state.normPeriod}): <span class="mono-num">${fmtT(normT, true)}°</span>. `
-      + `Фактическая температура месяца по данным наблюдений: <span class="mono-num">${fmtT(summary.tMean, true)}°</span>. `
-      + `Отклонение от нормы: <span class="mono-num ${anomClass(monthAnom)}">${fmtAnom(monthAnom)}°</span>.${rankBadge}`;
+    const p1 = isPartialMonth
+      ? `Норма среднемесячной температуры ${MONTHS_GEN[mIdx]} (${state.normPeriod}): <span class="mono-num">${fmtT(normT, true)}°</span> `
+        + `(норма за учтённые дни: <span class="mono-num">${fmtT(periodNormT, true)}°</span>). `
+        + `Фактическая средняя за прошедшие дни: <span class="mono-num">${fmtT(summary.tMean, true)}°</span>. `
+        + `Отклонение от нормы: <span class="mono-num ${anomClass(monthAnom)}">${fmtAnom(monthAnom)}°</span>.`
+      : `Норма среднемесячной температуры ${MONTHS_GEN[mIdx]} (${state.normPeriod}): <span class="mono-num">${fmtT(normT, true)}°</span>. `
+        + `Фактическая температура месяца по данным наблюдений: <span class="mono-num">${fmtT(summary.tMean, true)}°</span>. `
+        + `Отклонение от нормы: <span class="mono-num ${anomClass(monthAnom)}">${fmtAnom(monthAnom)}°</span>.${rankBadge}`;
 
     const p2 = `Норма суммы осадков в ${MONTHS_PREP[mIdx]}: <span class="mono-num">${normP} мм</span>. `
       + `Выпало осадков: <span class="mono-num">${summary.precip !== null ? summary.precip.toFixed(1) : '—'} мм</span>. `
