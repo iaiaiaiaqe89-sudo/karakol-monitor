@@ -1,0 +1,56 @@
+{
+  "station": "36948",
+  "year": 2026,
+  "month": 12,
+  "updatedUtc": "2026-12-01T18:26:07Z",
+  "updatedLocal": "02.12.2026 00:26",
+  "summary": {
+    "daysCount": 1,
+    "daysExpected": 2,
+    "daysInMonth": 31,
+    "tMean": 5.5,
+    "precip": 0.4,
+    "absMin": {
+      "value": 2.7,
+      "day": 1
+    },
+    "absMax": {
+      "value": 9.0,
+      "day": 1
+    },
+    "complete": false
+  },
+  "latestObs": {
+    "utc": "2026-12-01 15:00 UTC",
+    "local": "01.12.2026 21:00",
+    "T": 3.8,
+    "wdir": "Ю",
+    "wspd": 1.0,
+    "cloud": "10/10 1000 м [Cb cap]",
+    "phen": "",
+    "Po": 827.9,
+    "S": null
+  },
+  "days": [
+    {
+      "day": 1,
+      "tMin": 2.7,
+      "tMean": 5.5,
+      "tMax": 9.0,
+      "precip": 0.4,
+      "snow": null,
+      "obs": 8,
+      "partial": false
+    },
+    {
+      "day": 2,
+      "tMin": null,
+      "tMean": null,
+      "tMax": null,
+      "precip": null,
+      "snow": null,
+      "obs": 0,
+      "partial": true
+    }
+  ]
+}

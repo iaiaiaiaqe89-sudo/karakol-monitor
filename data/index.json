@@ -1,0 +1,58 @@
+{
+  "station": "36948",
+  "updatedUtc": "2026-12-01T18:26:07Z",
+  "updatedLocal": "02.12.2026 00:26",
+  "latestObs": {
+    "utc": "2026-12-01 15:00 UTC",
+    "local": "01.12.2026 21:00",
+    "T": 3.8,
+    "wdir": "Ю",
+    "wspd": 1.0,
+    "cloud": "10/10 1000 м [Cb cap]",
+    "phen": "",
+    "Po": 827.9,
+    "S": null
+  },
+  "months": [
+    {
+      "key": "2026-09",
+      "year": 2026,
+      "month": 9,
+      "daysCount": 29,
+      "daysInMonth": 30,
+      "tMean": 16.5,
+      "precip": 28.5,
+      "complete": true
+    },
+    {
+      "key": "2026-10",
+      "year": 2026,
+      "month": 10,
+      "daysCount": 31,
+      "daysInMonth": 31,
+      "tMean": 9.6,
+      "precip": 35.0,
+      "complete": true
+    },
+    {
+      "key": "2026-11",
+      "year": 2026,
+      "month": 11,
+      "daysCount": 29,
+      "daysInMonth": 30,
+      "tMean": 3.4,
+      "precip": 9.0,
+      "complete": true
+    },
+    {
+      "key": "2026-12",
+      "year": 2026,
+      "month": 12,
+      "daysCount": 1,
+      "daysInMonth": 31,
+      "tMean": 5.5,
+      "precip": 0.4,
+      "complete": false
+    }
+  ]
+}
