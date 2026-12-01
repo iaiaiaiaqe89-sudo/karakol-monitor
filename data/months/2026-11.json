@@ -2,8 +2,8 @@
   "station": "36948",
   "year": 2026,
   "month": 11,
-  "updatedUtc": "2026-12-01T18:26:07Z",
-  "updatedLocal": "02.12.2026 00:26",
+  "updatedUtc": "2026-12-01T18:48:43Z",
+  "updatedLocal": "02.12.2026 00:48",
   "summary": {
     "daysCount": 29,
     "daysExpected": 30,
@@ -175,7 +175,7 @@
     {
       "day": 15,
       "tMin": -3.9,
-      "tMean": 3.7,
+      "tMean": 3.8,
       "tMax": 8.0,
       "precip": 0.0,
       "snow": null,
