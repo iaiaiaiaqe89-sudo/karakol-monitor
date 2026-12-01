@@ -1,18 +1,20 @@
 #!/usr/bin/env python3
 """
-Auto-updater for Karakol Climate Monitor (WMO 36948).
+Multi-station auto-updater for Issyk-Kul & Chuy Climate Monitor (13 WMO stations).
 Zero external dependencies — pure Python 3 standard library.
 
-Fetches raw 3-hourly synoptic observations from pogodaiklimat.ru/weather.php?id=36948,
-aggregates them into exact UTC+6 meteorological days (matching pogodaiklimat's monitor
-algorithm for Kyrgyzstan), and writes:
-  - data/months/YYYY-MM.json
-  - data/index.json
+For each station, fetches raw 3-hourly synoptic observations from pogodaiklimat.ru,
+computes exact UTC+6 meteorological days, saves:
+  - data/stations/<id>/months/YYYY-MM.json   (daily monitor)
+  - data/stations/<id>/archive/YYYY-MM.json  (compact 3-hourly synoptic archive)
+  - data/stations/<id>/index.json            (station index + 2026+ modernDailyRecords)
+and writes the master catalog:
+  - data/stations.json
 
 Usage:
-  python3 scripts/update_data.py              # Update current month (+ prev month on days 1-3)
-  python3 scripts/update_data.py --all        # Backfill 2026-09 .. current month
-  python3 scripts/update_data.py --month 2026-11
+  python3 scripts/update_data.py                # Update current month (+ prev on days 1-3) for all 13 stations
+  python3 scripts/update_data.py --all          # Backfill 2026-09 .. current month for all 13 stations
+  python3 scripts/update_data.py --station 36948 --month 2026-11
 """
 import argparse
 import calendar
@@ -20,30 +22,54 @@ import json
 import os
 import re
 import sys
-import urllib.error
+import time
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
-STATION_ID = '36948'
 UTC_OFFSET = timezone(timedelta(hours=6))  # Asia/Bishkek (UTC+6)
 START_YEAR = 2026
 START_MONTH = 9
 
+STATIONS = [
+    {'id': '36948', 'name': 'Каракол', 'group': 'Иссык-Куль', 'elevation': 1718},
+    {'id': '36934', 'name': 'Чолпон-Ата', 'group': 'Иссык-Куль', 'elevation': 1613},
+    {'id': '36927', 'name': 'Балыкчы', 'group': 'Иссык-Куль', 'elevation': 1660},
+    {'id': '36944', 'name': 'Кызыл-Суу', 'group': 'Иссык-Куль', 'elevation': 1767},
+    {'id': '38353', 'name': 'Бишкек', 'group': 'Бишкек и Чуй', 'elevation': 756},
+    {'id': '36911', 'name': 'Токмок', 'group': 'Бишкек и Чуй', 'elevation': 817},
+    {'id': '38355', 'name': 'Байтик', 'group': 'Бишкек и Чуй', 'elevation': 1579},
+    {'id': '38224', 'name': 'Кара-Балта', 'group': 'Бишкек и Чуй', 'elevation': 780},
+    {'id': '38228', 'name': 'Жаны-Жер', 'group': 'Бишкек и Чуй', 'elevation': 602},
+    {'id': '36914', 'name': 'Иссык-Ата', 'group': 'Бишкек и Чуй', 'elevation': 1775},
+    {'id': '38486', 'name': 'Ала-Арча', 'group': 'Бишкек и Чуй', 'elevation': 2145},
+    {'id': '38358', 'name': 'Суусамыр', 'group': 'Бишкек и Чуй', 'elevation': 2092},
+    {'id': '38359', 'name': 'Тоо-Ашуу', 'group': 'Бишкек и Чуй', 'elevation': 3225},
+]
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA_DIR = os.path.join(ROOT, 'data')
-MONTHS_DIR = os.path.join(DATA_DIR, 'months')
+STATIONS_DIR = os.path.join(DATA_DIR, 'stations')
 
 HEADERS = {
-    'User-Agent': 'Mozilla/5.0 (compatible; KarakolClimateMonitor/1.0; +https://github.com/)',
+    'User-Agent': 'Mozilla/5.0 (compatible; KGClimateMonitor/2.0; +https://github.com/)',
     'Accept': 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8',
     'Accept-Language': 'ru-RU,ru;q=0.9',
 }
 
 
-def fetch_html(url, timeout=25):
-    req = urllib.request.Request(url, headers=HEADERS)
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return resp.read().decode('utf-8', errors='replace')
+def fetch_html(url, timeout=22, retries=3):
+    last_err = None
+    for attempt in range(retries):
+        try:
+            req = urllib.request.Request(url, headers=HEADERS)
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return resp.read().decode('utf-8', errors='replace')
+        except Exception as e:
+            last_err = e
+            if attempt + 1 < retries:
+                time.sleep(1.5 * (attempt + 1))
+    raise last_err
 
 
 def parse_float(s):
@@ -57,10 +83,6 @@ def parse_float(s):
 
 
 def parse_weather_html(html, default_year):
-    """
-    Parses pogodaiklimat.ru/weather.php HTML into a list of synoptic observation dicts.
-    Handles year rollover (e.g. Dec 31 -> Jan 1 in the 7-day rolling feed).
-    """
     tables = re.findall(r'<table[^>]*>(.*?)</table>', html, re.S)
     if len(tables) < 2:
         return []
@@ -85,15 +107,12 @@ def parse_weather_html(html, default_year):
     if not raw_items:
         return []
 
-    # Detect Dec->Jan rollover in a rolling 7-day feed
     months_seen = {x[0] for x in raw_items}
     has_rollover = (12 in months_seen and 1 in months_seen)
 
     obs = []
     for mm, dd, hr, c1 in raw_items:
-        yr = default_year
-        if has_rollover and mm == 12:
-            yr = default_year - 1
+        yr = default_year - 1 if (has_rollover and mm == 12) else default_year
         try:
             dt = datetime(yr, mm, dd, hr, tzinfo=timezone.utc)
         except ValueError:
@@ -108,6 +127,7 @@ def parse_weather_html(html, default_year):
             'vis': c1[2],
             'phen': c1[3],
             'cloud': c1[4],
+            'P': parse_float(c1[11]),
             'Po': parse_float(c1[12]),
             'Tmin': parse_float(c1[13]),
             'Tmax': parse_float(c1[14]),
@@ -118,11 +138,7 @@ def parse_weather_html(html, default_year):
     return obs
 
 
-def fetch_month_raw_obs(year, month, now_utc):
-    """
-    Fetches raw synoptic observations for (year, month) plus the tail of the previous
-    month (last 2 days, needed for the 18:00/21:00 UTC boundary of day 1).
-    """
+def fetch_month_raw_obs(sid, year, month, now_utc):
     last_day = calendar.monthrange(year, month)[1]
     is_current = (year == now_utc.year and month == now_utc.month)
     now_local = now_utc.astimezone(UTC_OFFSET)
@@ -134,67 +150,45 @@ def fetch_month_raw_obs(year, month, now_utc):
         for o in items:
             by_dt[o['dt']] = o
 
-    # 1. Main month archive query
-    if is_current:
-        fday = min(last_day, now_utc.day)
-    else:
-        fday = last_day
+    fday = min(last_day, now_utc.day) if is_current else last_day
     if fday >= 1:
-        url = (
-            f'https://www.pogodaiklimat.ru/weather.php?id={STATION_ID}'
-            f'&bday=1&fday={fday}&amonth={month}&ayear={year}&bot=2'
-        )
+        url = f'https://www.pogodaiklimat.ru/weather.php?id={sid}&bday=1&fday={fday}&amonth={month}&ayear={year}&bot=2'
         try:
             ingest(parse_weather_html(fetch_html(url), year))
         except Exception as e:
-            print(f'  [warn] archive fetch failed ({year}-{month:02d}): {e}', file=sys.stderr)
+            print(f'  [warn] {sid} {year}-{month:02d}: {e}', file=sys.stderr)
 
-    # 2. If current month (in UTC or Bishkek time), also fetch the rolling latest 7-day feed
     if is_current or is_current_local:
-        url_latest = f'https://www.pogodaiklimat.ru/weather.php?id={STATION_ID}'
         try:
-            ingest(parse_weather_html(fetch_html(url_latest), now_utc.year))
+            ingest(parse_weather_html(fetch_html(f'https://www.pogodaiklimat.ru/weather.php?id={sid}'), now_utc.year))
         except Exception as e:
-            print(f'  [warn] latest feed fetch failed: {e}', file=sys.stderr)
+            print(f'  [warn] {sid} latest: {e}', file=sys.stderr)
 
-    # 3. Previous month's last 2 days for day-1 18:00/21:00 UTC boundary
     prev_year, prev_month = (year - 1, 12) if month == 1 else (year, month - 1)
     prev_last = calendar.monthrange(prev_year, prev_month)[1]
-    url_prev = (
-        f'https://www.pogodaiklimat.ru/weather.php?id={STATION_ID}'
-        f'&bday={prev_last - 1}&fday={prev_last}&amonth={prev_month}&ayear={prev_year}&bot=2'
-    )
+    url_prev = f'https://www.pogodaiklimat.ru/weather.php?id={sid}&bday={prev_last - 1}&fday={prev_last}&amonth={prev_month}&ayear={prev_year}&bot=2'
     try:
         ingest(parse_weather_html(fetch_html(url_prev), prev_year))
-    except Exception as e:
-        print(f'  [warn] prev-tail fetch failed ({prev_year}-{prev_month:02d}): {e}', file=sys.stderr)
+    except Exception:
+        pass
 
     return sorted(by_dt.values(), key=lambda x: x['dt'])
 
 
-def aggregate_month(year, month, obs, now_utc):
-    """
-    Aggregates raw UTC synoptic observations into UTC+6 meteorological days:
-      - Synoptic window for day D: [18:00 UTC D-1 .. 15:00 UTC D] (00:00..21:00 local)
-      - Night Tmin: min(window T, Tmin reported at 03/06 UTC D)
-      - Day Tmax:   max(window T, Tmax reported at 15/18 UTC D)
-      - Precip R:   first non-null R at 03/06 UTC D + first non-null R at 15/18 UTC D
-    """
+def aggregate_month(sid, year, month, obs, now_utc):
     last_day = calendar.monthrange(year, month)[1]
     now_local = now_utc.astimezone(UTC_OFFSET)
     is_current_month = (year == now_local.year and month == now_local.month)
     max_day = min(last_day, now_local.day) if is_current_month else last_day
 
     days = []
-    valid_avgs = []
-    valid_mins = []
-    valid_maxs = []
+    valid_avgs, valid_mins, valid_maxs = [], [], []
     total_precip = 0.0
 
     for day in range(1, max_day + 1):
         d0_utc = datetime(year, month, day, 0, tzinfo=timezone.utc)
-        win_start = d0_utc - timedelta(hours=6)   # 18:00 UTC prev day = 00:00 local
-        win_end = d0_utc + timedelta(hours=15)    # 15:00 UTC cur day  = 21:00 local
+        win_start = d0_utc - timedelta(hours=6)
+        win_end = d0_utc + timedelta(hours=15)
 
         sub = [o for o in obs if win_start <= o['dt'] <= win_end]
         ts = [o['T'] for o in sub if o['T'] is not None]
@@ -209,37 +203,17 @@ def aggregate_month(year, month, obs, now_utc):
 
         snow_vals = [o['S'] for o in same_day if o['S'] is not None]
         snow = round(max(snow_vals), 1) if snow_vals else None
-
         is_partial = is_current_month and day == now_local.day and now_utc < win_end
 
         if not ts and not tmins and not tmaxs:
-            days.append({
-                'day': day,
-                'tMin': None,
-                'tMean': None,
-                'tMax': None,
-                'precip': None,
-                'snow': snow,
-                'obs': 0,
-                'partial': is_partial,
-            })
+            days.append({'day': day, 'tMin': None, 'tMean': None, 'tMax': None, 'precip': None, 'snow': snow, 'obs': 0, 'partial': is_partial})
             continue
 
         t_min = round(min(tmins), 1) if tmins else None
         t_mean = round(sum(ts) / len(ts), 1) if ts else None
         t_max = round(max(tmaxs), 1) if tmaxs else None
 
-        days.append({
-            'day': day,
-            'tMin': t_min,
-            'tMean': t_mean,
-            'tMax': t_max,
-            'precip': r_sum,
-            'snow': snow,
-            'obs': len(ts),
-            'partial': is_partial,
-        })
-
+        days.append({'day': day, 'tMin': t_min, 'tMean': t_mean, 'tMax': t_max, 'precip': r_sum, 'snow': snow, 'obs': len(ts), 'partial': is_partial})
         if t_mean is not None:
             valid_avgs.append(t_mean)
         if t_min is not None:
@@ -259,8 +233,8 @@ def aggregate_month(year, month, obs, now_utc):
         'complete': not is_current_month,
     }
 
-    latest_obs = None
     month_obs = [o for o in obs if o['dt'].year == year and o['dt'].month == month]
+    latest_obs = None
     if month_obs:
         lo = month_obs[-1]
         lo_local = lo['dt'].astimezone(UTC_OFFSET)
@@ -276,8 +250,19 @@ def aggregate_month(year, month, obs, now_utc):
             'S': lo['S'],
         }
 
-    return {
-        'station': STATION_ID,
+    # Compact 3-hourly archive rows for the "Архив" tab
+    # Columns: [utcIso, wdir, wspd, vis, phen, cloud, T, Td, rh, Po, Tmin, Tmax, R, S]
+    archive_rows = [
+        [
+            o['dt'].strftime('%Y-%m-%dT%H:%MZ'),
+            o['wdir'], o['wspd'], o['vis'], o['phen'], o['cloud'],
+            o['T'], o['Td'], o['rh'], o['Po'], o['Tmin'], o['Tmax'], o['R'], o['S'],
+        ]
+        for o in month_obs
+    ]
+
+    daily_doc = {
+        'station': sid,
         'year': year,
         'month': month,
         'updatedUtc': now_utc.strftime('%Y-%m-%dT%H:%M:%SZ'),
@@ -286,23 +271,32 @@ def aggregate_month(year, month, obs, now_utc):
         'latestObs': latest_obs,
         'days': days,
     }
+    archive_doc = {
+        'station': sid,
+        'year': year,
+        'month': month,
+        'cols': ['utc', 'wdir', 'wspd', 'vis', 'phen', 'cloud', 'T', 'Td', 'rh', 'Po', 'Tmin', 'Tmax', 'R', 'S'],
+        'rows': archive_rows,
+    }
+    return daily_doc, archive_doc
 
 
-def rebuild_index(now_utc):
-    os.makedirs(MONTHS_DIR, exist_ok=True)
+def rebuild_station_index(sid, now_utc):
+    sdir = os.path.join(STATIONS_DIR, sid)
+    mdir = os.path.join(sdir, 'months')
+    os.makedirs(mdir, exist_ok=True)
     months = []
     latest_obs_global = None
-    modern_daily = {}  # 'MM-DD' -> {'min': v, 'minYear': y, 'max': v, 'maxYear': y}
+    modern_daily = {}
 
-    for fn in sorted(os.listdir(MONTHS_DIR)):
+    for fn in sorted(os.listdir(mdir)):
         if not fn.endswith('.json'):
             continue
-        data = json.load(open(os.path.join(MONTHS_DIR, fn), encoding='utf-8'))
+        data = json.load(open(os.path.join(mdir, fn), encoding='utf-8'))
         s = data['summary']
         if s['daysCount'] == 0:
             continue
-        yr = data['year']
-        mo = data['month']
+        yr, mo = data['year'], data['month']
         months.append({
             'key': f'{yr}-{mo:02d}',
             'year': yr,
@@ -316,7 +310,6 @@ def rebuild_index(now_utc):
         if data.get('latestObs'):
             latest_obs_global = data['latestObs']
 
-        # Accumulate modern (2026+) daily extremes for future years
         for d in data.get('days', []):
             if d.get('obs', 0) == 0:
                 continue
@@ -324,24 +317,47 @@ def rebuild_index(now_utc):
             rec = modern_daily.setdefault(md, {'min': None, 'minYear': None, 'max': None, 'maxYear': None})
             tmin, tmax = d.get('tMin'), d.get('tMax')
             if tmin is not None and (rec['min'] is None or tmin < rec['min']):
-                rec['min'] = tmin
-                rec['minYear'] = yr
+                rec['min'], rec['minYear'] = tmin, yr
             if tmax is not None and (rec['max'] is None or tmax > rec['max']):
-                rec['max'] = tmax
-                rec['maxYear'] = yr
+                rec['max'], rec['maxYear'] = tmax, yr
 
     now_local = now_utc.astimezone(UTC_OFFSET)
-    index = {
-        'station': STATION_ID,
+    idx = {
+        'station': sid,
         'updatedUtc': now_utc.strftime('%Y-%m-%dT%H:%M:%SZ'),
         'updatedLocal': now_local.strftime('%d.%m.%Y %H:%M'),
         'latestObs': latest_obs_global,
         'months': months,
         'modernDailyRecords': modern_daily,
     }
-    with open(os.path.join(DATA_DIR, 'index.json'), 'w', encoding='utf-8') as f:
-        json.dump(index, f, ensure_ascii=False, indent=2)
-    return index
+    with open(os.path.join(sdir, 'index.json'), 'w', encoding='utf-8') as f:
+        json.dump(idx, f, ensure_ascii=False, separators=(',', ':'))
+    return idx
+
+
+def rebuild_master_catalog(now_utc):
+    now_local = now_utc.astimezone(UTC_OFFSET)
+    items = []
+    for st in STATIONS:
+        sid = st['id']
+        idx_path = os.path.join(STATIONS_DIR, sid, 'index.json')
+        idx = json.load(open(idx_path, encoding='utf-8')) if os.path.exists(idx_path) else {}
+        items.append({
+            'id': sid,
+            'name': st['name'],
+            'group': st['group'],
+            'elevation': st['elevation'],
+            'latestObs': idx.get('latestObs'),
+            'monthsCount': len(idx.get('months', [])),
+        })
+    cat = {
+        'updatedUtc': now_utc.strftime('%Y-%m-%dT%H:%M:%SZ'),
+        'updatedLocal': now_local.strftime('%d.%m.%Y %H:%M'),
+        'stations': items,
+    }
+    with open(os.path.join(DATA_DIR, 'stations.json'), 'w', encoding='utf-8') as f:
+        json.dump(cat, f, ensure_ascii=False, indent=2)
+    return cat
 
 
 def iter_months(y1, m1, y2, m2):
@@ -354,42 +370,66 @@ def iter_months(y1, m1, y2, m2):
             y += 1
 
 
+def update_one_station(sid, targets, now_utc):
+    sdir = os.path.join(STATIONS_DIR, sid)
+    mdir = os.path.join(sdir, 'months')
+    adir = os.path.join(sdir, 'archive')
+    os.makedirs(mdir, exist_ok=True)
+    os.makedirs(adir, exist_ok=True)
+    logs = []
+    for y, m in targets:
+        obs = fetch_month_raw_obs(sid, y, m, now_utc)
+        daily_doc, arch_doc = aggregate_month(sid, y, m, obs, now_utc)
+        m_path = os.path.join(mdir, f'{y}-{m:02d}.json')
+        a_path = os.path.join(adir, f'{y}-{m:02d}.json')
+        # Protect existing good data against transient remote outages
+        if len(arch_doc['rows']) == 0 and os.path.exists(m_path):
+            logs.append(f'{y}-{m:02d}:kept-existing')
+            continue
+        with open(m_path, 'w', encoding='utf-8') as f:
+            json.dump(daily_doc, f, ensure_ascii=False, separators=(',', ':'))
+        with open(a_path, 'w', encoding='utf-8') as f:
+            json.dump(arch_doc, f, ensure_ascii=False, separators=(',', ':'))
+        s = daily_doc['summary']
+        logs.append(f"{y}-{m:02d}:{s['daysCount']}d/{len(arch_doc['rows'])}obs")
+    rebuild_station_index(sid, now_utc)
+    return f"  {sid}: {', '.join(logs)}"
+
+
 def main():
-    parser = argparse.ArgumentParser(description='Update Karakol Climate Monitor JSON files.')
-    parser.add_argument('--all', action='store_true', help='Backfill all months from 2026-09 to present')
-    parser.add_argument('--month', type=str, help='Update specific month YYYY-MM')
+    parser = argparse.ArgumentParser(description='Update Issyk-Kul & Chuy Climate Monitor.')
+    parser.add_argument('--all', action='store_true', help='Backfill 2026-09 .. present for all stations')
+    parser.add_argument('--station', type=str, help='Single station WMO ID (e.g. 36948)')
+    parser.add_argument('--month', type=str, help='Specific month YYYY-MM')
     args = parser.parse_args()
 
     now_utc = datetime.now(timezone.utc)
     now_local = now_utc.astimezone(UTC_OFFSET)
-    os.makedirs(MONTHS_DIR, exist_ok=True)
 
-    targets = []
-    if args.month:
-        y, m = [int(x) for x in args.month.split('-')]
-        targets.append((y, m))
-    elif args.all:
-        targets = list(iter_months(START_YEAR, START_MONTH, now_local.year, now_local.month))
-    else:
-        # Default scheduled mode: current month + previous month on days 1..3 (or if missing)
+    station_ids = [args.station] if args.station else [s['id'] for s in STATIONS]
+
+    def targets_for(sid):
+        if args.month:
+            y, m = [int(x) for x in args.month.split('-')]
+            return [(y, m)]
+        if args.all:
+            return list(iter_months(START_YEAR, START_MONTH, now_local.year, now_local.month))
         py, pm = (now_local.year - 1, 12) if now_local.month == 1 else (now_local.year, now_local.month - 1)
-        prev_file = os.path.join(MONTHS_DIR, f'{py}-{pm:02d}.json')
+        prev_file = os.path.join(STATIONS_DIR, sid, 'months', f'{py}-{pm:02d}.json')
+        res = []
         if (py, pm) >= (START_YEAR, START_MONTH) and (now_local.day <= 3 or not os.path.exists(prev_file)):
-            targets.append((py, pm))
-        targets.append((now_local.year, now_local.month))
+            res.append((py, pm))
+        res.append((now_local.year, now_local.month))
+        return res
 
-    for y, m in targets:
-        print(f'Fetching {y}-{m:02d} ...')
-        obs = fetch_month_raw_obs(y, m, now_utc)
-        doc = aggregate_month(y, m, obs, now_utc)
-        out_path = os.path.join(MONTHS_DIR, f'{y}-{m:02d}.json')
-        with open(out_path, 'w', encoding='utf-8') as f:
-            json.dump(doc, f, ensure_ascii=False, indent=2)
-        s = doc['summary']
-        print(f"  -> {out_path}: {s['daysCount']}/{s['daysExpected']} days, Tmean={s['tMean']}, R={s['precip']} mm")
+    print(f'Updating {len(station_ids)} stations at {now_local.strftime("%d.%m.%Y %H:%M")} (+06)...')
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        futs = [ex.submit(update_one_station, sid, targets_for(sid), now_utc) for sid in station_ids]
+        for fut in futs:
+            print(fut.result())
 
-    idx = rebuild_index(now_utc)
-    print(f"Index updated: {len(idx['months'])} months available, updated {idx['updatedLocal']} (+06)")
+    cat = rebuild_master_catalog(now_utc)
+    print(f"Master catalog updated: {len(cat['stations'])} stations.")
 
 
 if __name__ == '__main__':
