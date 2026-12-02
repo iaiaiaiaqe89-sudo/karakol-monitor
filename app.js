@@ -32,6 +32,8 @@
     indexCache: {},
     monthCache: {},
     archiveCache: {},
+    liveFetchedAt: {},
+    mergedAwsObs: {},
     climate: null,
     index: null,
     currentKey: null,
@@ -323,6 +325,28 @@
     }
     state.climate = state.climateCache[sid];
     state.index = state.indexCache[sid];
+    // Overlay fresher live latestObs already held in memory from Worker
+    if (sid.startsWith('aws-')) {
+      const liveAws = state.awsData && Array.isArray(state.awsData.stations)
+        ? state.awsData.stations.find((s) => s.id === sid)
+        : null;
+      if (liveAws && liveAws.iso) {
+        const curUtc = (state.index.latestObs && state.index.latestObs.utc) || '';
+        if ((liveAws.iso + ' UTC') > curUtc) {
+          state.index.latestObs = {
+            utc: liveAws.iso + ' UTC', local: liveAws.local,
+            T: liveAws.T, wdir: liveAws.wdir, wspd: liveAws.wspd, cloud: '', phen: '', Po: null, S: null,
+          };
+          state.index.updatedLocal = state.awsData.updatedLocal || liveAws.local;
+        }
+      }
+    } else if (state.catalog && Array.isArray(state.catalog.stations)) {
+      const catItem = state.catalog.stations.find((s) => s.id === sid);
+      const curUtc = (state.index.latestObs && state.index.latestObs.utc) || '';
+      if (catItem && catItem.latestObs && catItem.latestObs.utc && catItem.latestObs.utc > curUtc) {
+        state.index.latestObs = catItem.latestObs;
+      }
+    }
   }
 
   async function loadMonth(sid, key, preferRemote = false) {
@@ -2383,13 +2407,13 @@
   }
 
   function mergeLiveAwsIntoCurrent(liveAws) {
-    if (!liveAws || !liveAws.iso || !state.stationId || state.stationId !== liveAws.id) return;
+    if (!liveAws || !liveAws.iso || !state.stationId || state.stationId !== liveAws.id) return false;
     const dtMatch = liveAws.iso.match(/^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})/);
-    if (!dtMatch) return;
+    if (!dtMatch) return false;
     const [, ys, ms, ds, hs, mins] = dtMatch;
     const yr = Number(ys), mo = Number(ms), day = Number(ds);
     const key = `${ys}-${ms}`;
-    if (state.currentKey !== key) return;
+    if (state.currentKey !== key) return false;
 
     // Convert Bishkek local time (+06) to UTC ISO string matching archive format
     const locMs = Date.UTC(yr, mo - 1, day, Number(hs), Number(mins));
@@ -2397,15 +2421,21 @@
     const utcIso = `${utcDt.getUTCFullYear()}-${pad2(utcDt.getUTCMonth() + 1)}-${pad2(utcDt.getUTCDate())}T${pad2(utcDt.getUTCHours())}:${pad2(utcDt.getUTCMinutes())}Z`;
 
     const ck = `${state.stationId}/${key}`;
+    let changed = false;
+
     const arch = state.archiveCache[ck];
     if (arch && Array.isArray(arch.rows) && !arch.rows.some((r) => r[0] === utcIso)) {
       const td = calcDewpointJs(liveAws.T, liveAws.rh);
       arch.rows.push([utcIso, liveAws.wdir || '', liveAws.wspd, liveAws.vis ?? '', '', '', liveAws.T, td, liveAws.rh, null, null, null, liveAws.precip, null]);
       arch.rows.sort((a, b) => (a[0] < b[0] ? -1 : (a[0] > b[0] ? 1 : 0)));
+      changed = true;
     }
 
     const doc = state.monthCache[ck];
-    if (doc && Array.isArray(doc.days)) {
+    const obsTag = `${ck}@${utcIso}`;
+    const alreadyInStatic = Boolean(doc && doc.latestObs && doc.latestObs.utc && (liveAws.iso + ' UTC') <= doc.latestObs.utc);
+    if (doc && Array.isArray(doc.days) && !state.mergedAwsObs[obsTag] && !alreadyInStatic) {
+      state.mergedAwsObs[obsTag] = true;
       let dayObj = doc.days.find((d) => d.day === day);
       if (!dayObj) {
         for (let dNum = doc.days.length + 1; dNum <= day; dNum++) {
@@ -2429,8 +2459,64 @@
         }
         if (!doc.summary.absMin || liveAws.T < doc.summary.absMin.value) doc.summary.absMin = { value: liveAws.T, day };
         if (!doc.summary.absMax || liveAws.T > doc.summary.absMax.value) doc.summary.absMax = { value: liveAws.T, day };
+        changed = true;
       }
     }
+    return changed;
+  }
+
+  function applyCachedLiveAwsToCurrent() {
+    if (!state.stationId || !state.stationId.startsWith('aws-') || !state.awsData || !Array.isArray(state.awsData.stations)) return false;
+    const curAws = state.awsData.stations.find((s) => s.id === state.stationId);
+    return curAws ? mergeLiveAwsIntoCurrent(curAws) : false;
+  }
+
+  const LIVE_MONTH_TTL_MS = 5 * 60 * 1000;
+  const liveInFlight = new Map();
+
+  async function autoRefreshWmoMonth(sid, key, force = false) {
+    const workerUrl = getLiveWorkerUrl();
+    if (!workerUrl || !sid || sid.startsWith('aws-') || !key) return null;
+    const ck = `${sid}/${key}`;
+    if (!force && state.liveFetchedAt[ck] && (Date.now() - state.liveFetchedAt[ck]) < LIVE_MONTH_TTL_MS) {
+      return null;
+    }
+    if (!force && liveInFlight.has(ck)) return liveInFlight.get(ck);
+
+    const [yr, mo] = key.split('-').map(Number);
+    const qs = force ? `&_=${Date.now()}` : '';
+    const p = fetch(`${workerUrl}/live?station=${sid}&month=${mo}&year=${yr}${qs}`, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((liveRes) => {
+        if (!liveRes || !liveRes.ok || !liveRes.daily) return null;
+        state.monthCache[ck] = liveRes.daily;
+        if (liveRes.archive) state.archiveCache[ck] = liveRes.archive;
+        state.liveFetchedAt[ck] = Date.now();
+        if (liveRes.daily.latestObs) {
+          if (state.indexCache[sid]) {
+            state.indexCache[sid].latestObs = liveRes.daily.latestObs;
+            state.indexCache[sid].updatedLocal = liveRes.daily.updatedLocal;
+          }
+          if (state.catalog && Array.isArray(state.catalog.stations)) {
+            const catItem = state.catalog.stations.find((s) => s.id === sid);
+            if (catItem) catItem.latestObs = liveRes.daily.latestObs;
+          }
+        }
+        if (state.stationId === sid && state.currentKey === key) {
+          renderHeroAndStations();
+          renderMonitor(liveRes.daily);
+          if (state.currentTab === 'archive' && liveRes.archive) {
+            renderArchiveTab(liveRes.archive);
+          }
+          if (state.mapInstance) renderMapMarkers(false);
+        }
+        return liveRes;
+      })
+      .catch(() => null)
+      .finally(() => { liveInFlight.delete(ck); });
+
+    liveInFlight.set(ck, p);
+    return p;
   }
 
   async function refreshAllStationsLive(force = false) {
@@ -2537,6 +2623,7 @@
 
   async function selectMonthKey(key, pushUrl = true) {
     dismissAllChartTips(true);
+    const sid = state.stationId;
     state.currentKey = key;
     state.archiveDay = 'all';
     const [, m] = key.split('-').map(Number);
@@ -2544,11 +2631,22 @@
     renderMonthControls();
     if (pushUrl) syncUrl();
 
-    const doc = await loadMonth(state.stationId, key);
+    const doc = await loadMonth(sid, key);
+    if (state.stationId !== sid || state.currentKey !== key) return;
+    if (sid.startsWith('aws-')) applyCachedLiveAwsToCurrent();
     renderMonitor(doc);
     if (state.currentTab === 'archive') {
-      const arch = await loadArchive(state.stationId, key);
+      const arch = await loadArchive(sid, key);
+      if (state.stationId !== sid || state.currentKey !== key) return;
+      if (sid.startsWith('aws-')) applyCachedLiveAwsToCurrent();
       renderArchiveTab(arch);
+    }
+    // Automatically fetch fresh live daily + 3-hourly archive from Worker for the active WMO month
+    const latestKey = state.index && state.index.months && state.index.months.length
+      ? state.index.months[state.index.months.length - 1].key
+      : null;
+    if (!sid.startsWith('aws-') && key === latestKey) {
+      autoRefreshWmoMonth(sid, key, false);
     }
   }
 
@@ -2569,8 +2667,18 @@
     });
 
     if (target === 'archive') {
-      const arch = await loadArchive(state.stationId, state.currentKey);
+      const sid = state.stationId;
+      const key = state.currentKey;
+      const arch = await loadArchive(sid, key);
+      if (state.stationId !== sid || state.currentKey !== key) return;
+      if (sid.startsWith('aws-')) applyCachedLiveAwsToCurrent();
       renderArchiveTab(arch);
+      const latestKey = state.index && state.index.months && state.index.months.length
+        ? state.index.months[state.index.months.length - 1].key
+        : null;
+      if (!sid.startsWith('aws-') && key === latestKey) {
+        autoRefreshWmoMonth(sid, key, false);
+      }
     } else if (target === 'climate') {
       renderClimateTab();
     } else if (target === 'chronicle') {
@@ -2684,10 +2792,7 @@
         const key = state.currentKey || chooseInitialKey(state.index.months);
         const [yr, mo] = key.split('-').map(Number);
 
-        if (isLocal) {
-          const resp = await fetch('/api/refresh', { method: 'POST' });
-          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-        } else if (workerUrl) {
+        if (workerUrl) {
           const isCurAws = state.stationId.startsWith('aws-');
           if (isCurAws) {
             const allCount = await refreshAllStationsLive(true);
@@ -2720,6 +2825,7 @@
           const ck = `${state.stationId}/${key}`;
           state.monthCache[ck] = liveRes.daily;
           state.archiveCache[ck] = liveRes.archive;
+          state.liveFetchedAt[ck] = Date.now();
           if (liveRes.daily.latestObs) {
             state.index.latestObs = liveRes.daily.latestObs;
             state.index.updatedLocal = liveRes.daily.updatedLocal;
@@ -2738,6 +2844,9 @@
           showToast(`Обновлено вживую · ${shortNext}${extra}`);
           setTimeout(() => { if (label) label.textContent = 'Обновить'; btn.disabled = false; }, 1400);
           return;
+        } else if (isLocal) {
+          const resp = await fetch('/api/refresh', { method: 'POST' });
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         } else {
           await resolveLatestCommitSha();
         }
@@ -2791,9 +2900,21 @@
       const startSid = chooseInitialStation();
       await selectStation(startSid, false);
       // Silently refresh live temperatures for ALL 41 WMO + 34 AWS meteo.kg stations on page open
-      if (!(location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+      refreshAllStationsLive(false);
+
+      let lastVisibleRefresh = Date.now();
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState !== 'visible') return;
+        if (Date.now() - lastVisibleRefresh < 10 * 60 * 1000) return;
+        lastVisibleRefresh = Date.now();
         refreshAllStationsLive(false);
-      }
+        if (state.stationId && !state.stationId.startsWith('aws-') && state.currentKey) {
+          const latestKey = state.index && state.index.months && state.index.months.length
+            ? state.index.months[state.index.months.length - 1].key
+            : null;
+          if (state.currentKey === latestKey) autoRefreshWmoMonth(state.stationId, state.currentKey, false);
+        }
+      });
     } catch (err) {
       $('monitorTitle').textContent = 'Не удалось загрузить данные монитора';
       $('monitorSubtitle').textContent = String(err);
