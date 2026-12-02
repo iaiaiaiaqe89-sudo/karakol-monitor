@@ -640,29 +640,55 @@
     return popupEl;
   }
 
+  function createDarkOsmLayer() {
+    const DarkOsm = L.GridLayer.extend({
+      createTile(coords, done) {
+        const tile = document.createElement('canvas');
+        const size = this.getTileSize();
+        tile.width = size.x;
+        tile.height = size.y;
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = () => {
+          const ctx = tile.getContext('2d');
+          if ('filter' in ctx) {
+            ctx.filter = 'invert(100%) hue-rotate(192deg) brightness(86%) contrast(95%) saturate(82%)';
+          }
+          ctx.drawImage(img, 0, 0, size.x, size.y);
+          done(null, tile);
+        };
+        img.onerror = (err) => done(err, tile);
+        img.src = `https://tile.openstreetmap.org/${coords.z}/${coords.x}/${coords.y}.png`;
+        return tile;
+      },
+    });
+    return new DarkOsm({
+      maxZoom: 18,
+      minZoom: 5,
+      keepBuffer: 4,
+      updateWhenZooming: false,
+      attribution: '&copy; OpenStreetMap',
+    });
+  }
+
   function updateMapTiles() {
     if (!state.mapInstance || typeof L === 'undefined') return;
     state.mapTileLayers.forEach((l) => state.mapInstance.removeLayer(l));
     state.mapTileLayers = [];
 
     if (isDark()) {
-      // Native matte Dark Gray Esri tiles — ZERO CSS filter GPU cost (locked 60-120fps panning!)
-      const base = L.tileLayer(
-        'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
-        { maxZoom: 16, minZoom: 5, attribution: '&copy; Esri' }
-      ).addTo(state.mapInstance);
-      const refs = L.tileLayer(
-        'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
-        { maxZoom: 16, minZoom: 5, pane: 'overlayPane' }
-      ).addTo(state.mapInstance);
-      state.mapTileLayers = [base, refs];
+      // Rich OpenStreetMap tiles pre-rendered to dark ONCE on load (0% live CSS filter cost!)
+      const darkOsm = createDarkOsmLayer().addTo(state.mapInstance);
+      state.mapTileLayers = [darkOsm];
     } else {
-      // Native light Esri World Topo Map (crisp Tian Shan terrain relief, ZERO CSS filters!)
-      const topo = L.tileLayer(
-        'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}',
-        { maxZoom: 17, minZoom: 5, attribution: '&copy; Esri' }
-      ).addTo(state.mapInstance);
-      state.mapTileLayers = [topo];
+      const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 18,
+        minZoom: 5,
+        keepBuffer: 4,
+        updateWhenZooming: false,
+        attribution: '&copy; OpenStreetMap',
+      }).addTo(state.mapInstance);
+      state.mapTileLayers = [osm];
     }
   }
 
@@ -780,8 +806,9 @@
     }
 
     const ctx = canvas.getContext('2d');
-    // Keep canvas aligned with viewport inside markerPane (strictly below popupPane z-index 700!)
-    L.DomUtil.setPosition(canvas, map.containerPointToLayerPoint([0, 0]));
+    // Reset any zoomanim scale transform and pin canvas 1:1 to viewport inside markerPane
+    const topLeft = map.containerPointToLayerPoint([0, 0]);
+    L.DomUtil.setTransform(canvas, topLeft, 1);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, size.x, size.y);
 
@@ -942,12 +969,14 @@
       const map = L.map('stationsMap', {
         center: [42.6, 75.5],
         zoom: 7,
-        zoomSnap: 0.25,
-        zoomDelta: 0.5,
-        wheelPxPerZoomLevel: 95,
-        wheelDebounceTime: 20,
-        inertiaDeceleration: 2400,
-        inertiaMaxSpeed: 1800,
+        zoomSnap: 1,
+        zoomDelta: 1,
+        wheelPxPerZoomLevel: 140,
+        wheelDebounceTime: 90,
+        zoomAnimation: true,
+        fadeAnimation: true,
+        inertia: true,
+        inertiaDeceleration: 3000,
         zoomControl: true,
         scrollWheelZoom: true,
         preferCanvas: true,
@@ -955,13 +984,20 @@
       state.mapInstance = map;
       updateMapTiles();
 
-      // Single Retina Canvas overlay inside markerPane (above tiles/labels, strictly BELOW popups!)
+      // Single Retina Canvas overlay inside markerPane (above tiles, strictly BELOW popups!)
       const canvas = document.createElement('canvas');
-      canvas.className = 'wx-canvas-pins';
+      canvas.className = 'wx-canvas-pins leaflet-zoom-animated';
       map.getPanes().markerPane.appendChild(canvas);
       state.mapCanvas = canvas;
 
-      map.on('move zoom viewreset resize zoomend moveend', scheduleCanvasPinsDraw);
+      // Smoothly scale canvas during Leaflet's native zoom animation, then redraw crisp Retina on zoomend
+      map.on('zoomanim', (ev) => {
+        const scale = map.getZoomScale(ev.zoom);
+        const curTopLeft = map.containerPointToLayerPoint([0, 0]);
+        const offset = map._latLngToNewLayerPoint(map.layerPointToLatLng(curTopLeft), ev.zoom, ev.center);
+        L.DomUtil.setTransform(canvas, offset, scale);
+      });
+      map.on('move viewreset resize zoomend moveend', scheduleCanvasPinsDraw);
       map.on('mousemove', (ev) => {
         const hit = hitTestMapPoint(ev.containerPoint);
         const nextId = hit ? hit.id : null;
