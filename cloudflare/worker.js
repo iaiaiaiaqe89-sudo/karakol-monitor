@@ -32,6 +32,7 @@ const ALLOWED_STATIONS = new Set(Object.keys(STATION_UTC_OFFSET));
 
 const GH_REPO = 'iaiaiaiaqe89-sudo/karakol-monitor';
 const GH_WORKFLOW = 'update.yml';
+const GH_AWS_WORKFLOW = 'aws.yml';
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -451,9 +452,9 @@ async function handleAws(url) {
   return resp;
 }
 
-async function triggerGitHubUpdate(env) {
+async function triggerWorkflow(env, workflowFile) {
   if (!env || !env.GH_TOKEN) return;
-  await fetch(`https://api.github.com/repos/${GH_REPO}/actions/workflows/${GH_WORKFLOW}/dispatches`, {
+  await fetch(`https://api.github.com/repos/${GH_REPO}/actions/workflows/${workflowFile}/dispatches`, {
     method: 'POST',
     headers: {
       'Authorization': `Bearer ${env.GH_TOKEN}`,
@@ -463,6 +464,20 @@ async function triggerGitHubUpdate(env) {
     },
     body: JSON.stringify({ ref: 'main' }),
   });
+}
+
+async function triggerScheduledUpdates(env) {
+  if (!env || !env.GH_TOKEN) return;
+  const now = new Date();
+  const h = now.getUTCHours();
+  const m = now.getUTCMinutes();
+  // Every 3 hours on the first half-hour slot -> run full 41 WMO + 34 AWS update;
+  // every other 30-min slot -> run fast 4-second AWS collector (aws.yml)
+  if (h % 3 === 0 && m < 30) {
+    await triggerWorkflow(env, GH_WORKFLOW);
+  } else {
+    await triggerWorkflow(env, GH_AWS_WORKFLOW);
+  }
 }
 
 export default {
@@ -499,6 +514,6 @@ export default {
   },
 
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(triggerGitHubUpdate(env));
+    ctx.waitUntil(triggerScheduledUpdates(env));
   },
 };

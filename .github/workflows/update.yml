@@ -10,7 +10,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: karakol-monitor-update
+  group: karakol-monitor-data
   cancel-in-progress: false
 
 jobs:
@@ -36,6 +36,7 @@ jobs:
           if git diff --cached --quiet; then
             echo "No changes in weather data."
           else
-            git commit -m "chore(data): update Karakol 36948 $(date -u +'%Y-%m-%d %H:%M UTC')"
+            git commit -m "chore(data): update 41 WMO + 34 AWS $(date -u +'%Y-%m-%d %H:%M UTC')"
+            git pull --rebase origin main || true
             git push
           fi

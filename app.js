@@ -2375,6 +2375,64 @@
     } catch (_) { /* optional layer */ }
   }
 
+  function calcDewpointJs(t, rh) {
+    if (t === null || t === undefined || rh === null || rh === undefined || rh <= 0 || rh > 100) return null;
+    const a = 17.625, b = 243.04;
+    const g = Math.log(rh / 100) + (a * t) / (b + t);
+    return Number(((b * g) / (a - g)).toFixed(1));
+  }
+
+  function mergeLiveAwsIntoCurrent(liveAws) {
+    if (!liveAws || !liveAws.iso || !state.stationId || state.stationId !== liveAws.id) return;
+    const dtMatch = liveAws.iso.match(/^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})/);
+    if (!dtMatch) return;
+    const [, ys, ms, ds, hs, mins] = dtMatch;
+    const yr = Number(ys), mo = Number(ms), day = Number(ds);
+    const key = `${ys}-${ms}`;
+    if (state.currentKey !== key) return;
+
+    // Convert Bishkek local time (+06) to UTC ISO string matching archive format
+    const locMs = Date.UTC(yr, mo - 1, day, Number(hs), Number(mins));
+    const utcDt = new Date(locMs - 6 * 3600 * 1000);
+    const utcIso = `${utcDt.getUTCFullYear()}-${pad2(utcDt.getUTCMonth() + 1)}-${pad2(utcDt.getUTCDate())}T${pad2(utcDt.getUTCHours())}:${pad2(utcDt.getUTCMinutes())}Z`;
+
+    const ck = `${state.stationId}/${key}`;
+    const arch = state.archiveCache[ck];
+    if (arch && Array.isArray(arch.rows) && !arch.rows.some((r) => r[0] === utcIso)) {
+      const td = calcDewpointJs(liveAws.T, liveAws.rh);
+      arch.rows.push([utcIso, liveAws.wdir || '', liveAws.wspd, liveAws.vis ?? '', '', '', liveAws.T, td, liveAws.rh, null, null, null, liveAws.precip, null]);
+      arch.rows.sort((a, b) => (a[0] < b[0] ? -1 : (a[0] > b[0] ? 1 : 0)));
+    }
+
+    const doc = state.monthCache[ck];
+    if (doc && Array.isArray(doc.days)) {
+      let dayObj = doc.days.find((d) => d.day === day);
+      if (!dayObj) {
+        for (let dNum = doc.days.length + 1; dNum <= day; dNum++) {
+          doc.days.push({ day: dNum, tMin: null, tMean: null, tMax: null, precip: null, snow: null, obs: 0, partial: dNum === day });
+        }
+        dayObj = doc.days.find((d) => d.day === day);
+      }
+      if (dayObj && liveAws.T !== null) {
+        const prevObs = dayObj.obs || 0;
+        dayObj.tMin = dayObj.tMin === null ? liveAws.T : Math.min(dayObj.tMin, liveAws.T);
+        dayObj.tMax = dayObj.tMax === null ? liveAws.T : Math.max(dayObj.tMax, liveAws.T);
+        dayObj.tMean = prevObs === 0 ? liveAws.T : Number((((dayObj.tMean * prevObs) + liveAws.T) / (prevObs + 1)).toFixed(1));
+        dayObj.obs = prevObs + 1;
+        if (dayObj.precip === null) dayObj.precip = liveAws.precip || 0;
+        doc.updatedLocal = state.awsData && state.awsData.updatedLocal ? state.awsData.updatedLocal : liveAws.local;
+        const validDays = doc.days.filter((d) => d.tMean !== null);
+        doc.summary.daysCount = validDays.length;
+        doc.summary.daysExpected = Math.max(doc.summary.daysExpected || day, day);
+        if (validDays.length) {
+          doc.summary.tMean = Number((validDays.reduce((s, d) => s + d.tMean, 0) / validDays.length).toFixed(1));
+        }
+        if (!doc.summary.absMin || liveAws.T < doc.summary.absMin.value) doc.summary.absMin = { value: liveAws.T, day };
+        if (!doc.summary.absMax || liveAws.T > doc.summary.absMax.value) doc.summary.absMax = { value: liveAws.T, day };
+      }
+    }
+  }
+
   async function refreshAllStationsLive(force = false) {
     const workerUrl = getLiveWorkerUrl();
     if (!workerUrl || !state.catalog) return 0;
@@ -2416,8 +2474,26 @@
           }
         });
         state.awsData = rAws;
+        if (state.stationId && state.stationId.startsWith('aws-')) {
+          const curAws = rAws.stations.find((s) => s.id === state.stationId);
+          if (curAws) {
+            if (state.index) {
+              state.index.latestObs = {
+                utc: curAws.iso + ' UTC', local: curAws.local,
+                T: curAws.T, wdir: curAws.wdir, wspd: curAws.wspd, cloud: '', phen: '', Po: null, S: null,
+              };
+              state.index.updatedLocal = rAws.updatedLocal || curAws.local;
+            }
+            mergeLiveAwsIntoCurrent(curAws);
+          }
+        }
       }
       if (state.climate && state.index) renderHeroAndStations();
+      if (state.stationId && state.stationId.startsWith('aws-')) {
+        const ck = `${state.stationId}/${state.currentKey}`;
+        if (state.monthCache[ck] && state.currentTab === 'monitor') renderMonitor(state.monthCache[ck]);
+        if (state.archiveCache[ck] && state.currentTab === 'archive') renderArchiveTab(state.archiveCache[ck]);
+      }
       if (state.mapInstance) renderMapMarkers(false);
       else updateMapLayerCounts();
       return updatedCount + (rAws && rAws.count ? rAws.count : 0);
