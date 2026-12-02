@@ -146,36 +146,55 @@
     if (!$('tab-chronicle').hidden) renderChronicleTab();
   }
 
-  async function fetchJson(url) {
+  const RAW_GITHUB_BASE = 'https://raw.githubusercontent.com/iaiaiaiaqe89-sudo/karakol-monitor/main/';
+
+  async function fetchJson(url, preferRemote = false) {
     const sep = url.includes('?') ? '&' : '?';
+    if (preferRemote && !(location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+      const cleanRel = url.replace(/^\.\//, '');
+      try {
+        const r = await fetch(`${RAW_GITHUB_BASE}${cleanRel}?_=${Date.now()}`, { cache: 'no-store' });
+        if (r.ok) return r.json();
+      } catch (_) { /* fall back to Pages origin */ }
+    }
     const resp = await fetch(`${url}${sep}_=${Date.now()}`, { cache: 'no-store' });
     if (!resp.ok) throw new Error(`HTTP ${resp.status} for ${url}`);
     return resp.json();
   }
 
-  async function loadStationBase(sid) {
+  let toastTimer = null;
+  function showToast(msg, ms = 2600) {
+    const el = $('toast');
+    if (!el) return;
+    el.textContent = msg;
+    el.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.hidden = true; }, ms);
+  }
+
+  async function loadStationBase(sid, preferRemote = false) {
     if (!state.climateCache[sid]) {
-      state.climateCache[sid] = await fetchJson(`./data/stations/${sid}/climate.json`);
+      state.climateCache[sid] = await fetchJson(`./data/stations/${sid}/climate.json`, preferRemote);
     }
-    if (!state.indexCache[sid]) {
-      state.indexCache[sid] = await fetchJson(`./data/stations/${sid}/index.json`);
+    if (!state.indexCache[sid] || preferRemote) {
+      state.indexCache[sid] = await fetchJson(`./data/stations/${sid}/index.json`, preferRemote);
     }
     state.climate = state.climateCache[sid];
     state.index = state.indexCache[sid];
   }
 
-  async function loadMonth(sid, key) {
+  async function loadMonth(sid, key, preferRemote = false) {
     const ck = `${sid}/${key}`;
-    if (!state.monthCache[ck]) {
-      state.monthCache[ck] = await fetchJson(`./data/stations/${sid}/months/${key}.json`);
+    if (!state.monthCache[ck] || preferRemote) {
+      state.monthCache[ck] = await fetchJson(`./data/stations/${sid}/months/${key}.json`, preferRemote);
     }
     return state.monthCache[ck];
   }
 
-  async function loadArchive(sid, key) {
+  async function loadArchive(sid, key, preferRemote = false) {
     const ck = `${sid}/${key}`;
-    if (!state.archiveCache[ck]) {
-      state.archiveCache[ck] = await fetchJson(`./data/stations/${sid}/archive/${key}.json`);
+    if (!state.archiveCache[ck] || preferRemote) {
+      state.archiveCache[ck] = await fetchJson(`./data/stations/${sid}/archive/${key}.json`, preferRemote);
     }
     return state.archiveCache[ck];
   }
@@ -325,8 +344,8 @@
       badge.hidden = true;
     }
 
-    // Only show manual refresh button on localhost dev server
-    $('refreshBtn').hidden = !(location.hostname === 'localhost' || location.hostname === '127.0.0.1');
+    // Always keep refresh button visible (runs live scrape on localhost, or pulls freshest raw commit on GitHub Pages)
+    $('refreshBtn').hidden = false;
 
     $('footerSourceLink').href = `https://www.pogodaiklimat.ru/weather.php?id=${st.id}`;
     $('footerSourceLink').textContent = `pogodaiklimat.ru (ст. ${st.id})`;
@@ -624,16 +643,22 @@
         <td>${precipStr}${snowStr}</td>
       `;
 
-      tr.addEventListener('mouseenter', () => highlightDay(d.day));
-      tr.addEventListener('click', () => highlightDay(d.day));
+      tr.addEventListener('mouseenter', (ev) => {
+        if (window.innerWidth > 760) highlightDay(d.day, false);
+      });
+      tr.addEventListener('click', () => {
+        const useDocked = window.innerWidth <= 760;
+        highlightDay(d.day, useDocked);
+        if (useDocked) {
+          const card = $('mobileDayCard');
+          if (card && !card.hidden) card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+      });
       tbody.appendChild(tr);
     });
 
     tbody.onmouseleave = () => {
-      $('chartTooltip').hidden = true;
-      const g = document.getElementById('chartGuide');
-      if (g) g.setAttribute('visibility', 'hidden');
-      tbody.querySelectorAll('tr.row-active').forEach((r) => r.classList.remove('row-active'));
+      if (window.innerWidth > 760) dismissAllChartTips(false);
     };
 
     const validMins = enriched.filter((d) => d.tMin !== null).map((d) => d.tMin);
@@ -670,12 +695,24 @@
     `;
   }
 
-  function highlightDay(day) {
+  function dismissAllChartTips(clearDocked = true) {
+    const t1 = $('chartTooltip'); if (t1) t1.hidden = true;
+    const t2 = $('annualTooltip'); if (t2) t2.hidden = true;
+    const t3 = $('chronTooltip'); if (t3) t3.hidden = true;
+    if (clearDocked) {
+      const card = $('mobileDayCard'); if (card) card.hidden = true;
+      const g = document.getElementById('chartGuide');
+      if (g) g.setAttribute('visibility', 'hidden');
+      document.querySelectorAll('#dailyTableBody tr.row-active').forEach((r) => r.classList.remove('row-active'));
+    }
+  }
+
+  function highlightDay(day, docked = false) {
     document.querySelectorAll('#dailyTableBody tr').forEach((tr) => {
       tr.classList.toggle('row-active', Number(tr.dataset.day) === day);
     });
     const guide = document.getElementById('chartGuide');
-    if (guide && guide._showDay) guide._showDay(day);
+    if (guide && guide._showDay) guide._showDay(day, docked);
   }
 
   function renderTemperatureChart(enriched, doc) {
@@ -909,7 +946,7 @@
     guideGroup.appendChild(dotMin);
     svg.appendChild(guideGroup);
 
-    function showDayTooltip(day, pointerX = null, pointerY = null) {
+    function showDayTooltip(day, pointerX = null, pointerY = null, docked = false) {
       const md = `${pad2(doc.month)}-${pad2(day)}`;
       const item = enriched.find((x) => x.day === day) || null;
       const ns = getNormSet().daily;
@@ -932,6 +969,43 @@
       setDot(dotMin, item ? item.tMin : null);
 
       const dow = DOW_SHORT[new Date(doc.year, doc.month - 1, day).getDay()];
+      const card = $('mobileDayCard');
+
+      // Mobile / touch mode: render clean docked inspector below the chart (never covers the curves!)
+      if (docked || window.innerWidth <= 760) {
+        tooltip.hidden = true;
+        if (!card) return;
+        let body = '';
+        if (item && item.obs > 0) {
+          body = `
+            <div class="di-grid">
+              <div class="di-metric"><div class="di-metric-lbl">Мин</div><div class="di-metric-val c-blue">${fmtT(item.tMin)}°</div></div>
+              <div class="di-metric"><div class="di-metric-lbl">Средняя</div><div class="di-metric-val c-green">${fmtT(item.tMean, true)}°</div></div>
+              <div class="di-metric"><div class="di-metric-lbl">Макс</div><div class="di-metric-val c-red">${fmtT(item.tMax, true)}°</div></div>
+            </div>
+            <div class="di-meta">
+              <span>Откл.: <strong class="${anomClass(item.anom)}">${fmtAnom(item.anom)}°</strong> (норма ${fmtT(ns.tMean[md], true)}°)</span>
+              <span>Осадки: <strong>${item.precip !== null ? item.precip.toFixed(1) + ' мм' : '—'}</strong>${item.snow ? ` · ❄ ${item.snow} см` : ''}</span>
+              ${rec && rec.max !== null ? `<span>Рекорды: <span class="c-blue">${fmtT(rec.min)}° (${rec.minYear})</span> / <span class="c-red">${fmtT(rec.max, true)}° (${rec.maxYear})</span></span>` : ''}
+            </div>
+          `;
+        } else {
+          body = `<div class="muted">Нет синоптических сводок · Норма дня: ${fmtT(ns.tMin[md])}° / ${fmtT(ns.tMean[md], true)}° / ${fmtT(ns.tMax[md], true)}°</div>`;
+        }
+        card.innerHTML = `
+          <div class="di-head">
+            <div class="di-title">${day} ${MONTHS_GEN[doc.month - 1]} ${doc.year} (${dow})</div>
+            <button type="button" class="di-close" aria-label="Закрыть">✕</button>
+          </div>
+          ${body}
+        `;
+        card.querySelector('.di-close').addEventListener('click', () => dismissAllChartTips(true));
+        card.hidden = false;
+        return;
+      }
+
+      if (card) card.hidden = true;
+
       let html = `<div class="tt-date">${day} ${MONTHS_GEN[doc.month - 1]} ${doc.year} (${dow})</div>`;
       if (item && item.obs > 0) {
         html += `<div class="tt-row"><span class="tt-muted">Максимум</span><span class="tt-val tt-red">${fmtT(item.tMax, true)}° <small class="tt-muted">(${fmtT(ns.tMax[md], true)}°)</small></span></div>`;
@@ -966,32 +1040,62 @@
       tooltip.style.top = `${top}px`;
     }
 
-    guideGroup._showDay = (d) => showDayTooltip(d);
+    guideGroup._showDay = (d, docked = false) => showDayTooltip(d, null, null, docked);
 
     const hit = svgEl('rect', { x: pad.left, y: pad.top, width: plotW, height: H - pad.top - 10, fill: 'transparent', style: 'cursor: crosshair;' });
-    const onMove = (ev) => {
+    const dayFromClientX = (clientX) => {
       const rect = svg.getBoundingClientRect();
-      const clientX = ev.touches ? ev.touches[0].clientX : ev.clientX;
-      const clientY = ev.touches ? ev.touches[0].clientY : ev.clientY;
       const relX = ((clientX - rect.left) / rect.width) * W;
       const frac = Math.max(0, Math.min(1, (relX - pad.left) / plotW));
-      const day = Math.round(frac * (daysTotal - 1)) + 1;
-      showDayTooltip(day, clientX - rect.left, clientY - rect.top - 20);
+      return { day: Math.round(frac * (daysTotal - 1)) + 1, rect };
+    };
+
+    // Desktop mouse hover only — narrow/mobile viewports NEVER open cards on move or scroll!
+    hit.addEventListener('pointermove', (ev) => {
+      if (ev.pointerType !== 'mouse' || window.innerWidth <= 760) return;
+      const { day, rect } = dayFromClientX(ev.clientX);
+      showDayTooltip(day, ev.clientX - rect.left, ev.clientY - rect.top - 20, false);
       document.querySelectorAll('#dailyTableBody tr').forEach((tr) => {
         tr.classList.toggle('row-active', Number(tr.dataset.day) === day);
       });
-    };
-    const hideTip = () => {
+    });
+
+    // Deliberate tap only (movement < 10px and no page scroll) -> clean docked card below chart
+    let tapStart = null;
+    let lastTappedDay = null;
+    hit.addEventListener('pointerdown', (ev) => {
+      if (ev.pointerType === 'mouse' && window.innerWidth > 760) return;
+      tapStart = { x: ev.clientX, y: ev.clientY, scrollY: window.scrollY };
+    }, { passive: true });
+    hit.addEventListener('pointerup', (ev) => {
+      if (!tapStart) return;
+      const dist = Math.hypot(ev.clientX - tapStart.x, ev.clientY - tapStart.y);
+      const scrolled = Math.abs(window.scrollY - tapStart.scrollY);
+      tapStart = null;
+      if (dist > 10 || scrolled > 4) return; // user was scrolling — ignore!
+      const { day } = dayFromClientX(ev.clientX);
+      const card = $('mobileDayCard');
+      if (card && !card.hidden && lastTappedDay === day) {
+        dismissAllChartTips(true);
+        lastTappedDay = null;
+      } else {
+        lastTappedDay = day;
+        highlightDay(day, true);
+      }
+    }, { passive: true });
+    hit.addEventListener('pointercancel', () => { tapStart = null; }, { passive: true });
+
+    const hideHoverTip = () => {
       tooltip.hidden = true;
-      guideGroup.setAttribute('visibility', 'hidden');
-      document.querySelectorAll('#dailyTableBody tr.row-active').forEach((tr) => tr.classList.remove('row-active'));
+      const card = $('mobileDayCard');
+      if (!card || card.hidden) {
+        guideGroup.setAttribute('visibility', 'hidden');
+        document.querySelectorAll('#dailyTableBody tr.row-active').forEach((tr) => tr.classList.remove('row-active'));
+      }
     };
-    hit.addEventListener('mousemove', onMove);
-    hit.addEventListener('touchstart', onMove, { passive: true });
-    hit.addEventListener('touchmove', onMove, { passive: true });
-    hit.addEventListener('mouseleave', hideTip);
-    svg.addEventListener('mouseleave', hideTip);
-    $('tempChartWrap').onmouseleave = hideTip;
+    hit.addEventListener('mouseleave', hideHoverTip);
+    svg.addEventListener('mouseleave', hideHoverTip);
+    $('tempChartWrap').onmouseleave = hideHoverTip;
     svg.appendChild(hit);
   }
 
@@ -1290,7 +1394,8 @@
     const hideAnn = () => { tooltip.hidden = true; };
     for (let i = 0; i < 12; i++) {
       const hit = svgEl('rect', { x: pad.left + (i / 12) * plotW, y: pad.top, width: plotW / 12, height: plotH, fill: 'transparent', style: 'cursor: pointer;' });
-      hit.addEventListener('mousemove', (ev) => {
+      hit.addEventListener('pointermove', (ev) => {
+        if (ev.pointerType !== 'mouse') return;
         const rect = svg.getBoundingClientRect();
         tooltip.innerHTML = `
           <div class="tt-date">${MONTHS_NOM[i]}</div>
@@ -1423,7 +1528,8 @@
         style: `cursor: pointer; --delay:${Math.min(420, idx * 3)}ms`,
         class: 'svg-pop',
       });
-      rect.addEventListener('mousemove', (ev) => {
+      rect.addEventListener('pointermove', (ev) => {
+        if (ev.pointerType !== 'mouse') return;
         const sRect = svg.getBoundingClientRect();
         const an = Number((p.val - normT).toFixed(1));
         tooltip.innerHTML = `
@@ -1456,6 +1562,7 @@
   }
 
   async function selectMonthKey(key, pushUrl = true) {
+    dismissAllChartTips(true);
     state.currentKey = key;
     state.archiveDay = 'all';
     const [, m] = key.split('-').map(Number);
@@ -1522,6 +1629,12 @@
     });
 
     window.addEventListener('resize', updateAllGliders);
+    window.addEventListener('scroll', () => dismissAllChartTips(false), { passive: true });
+    document.addEventListener('pointerdown', (ev) => {
+      if (!ev.target.closest('#tempChartWrap, #mobileDayCard, #dailyTableBody, #annualChartWrap, #chronChartWrap')) {
+        dismissAllChartTips(true);
+      }
+    }, { passive: true });
 
     $('monthForm').addEventListener('submit', (e) => {
       e.preventDefault();
@@ -1556,28 +1669,49 @@
       if (state.lastArchive) renderArchiveTab(state.lastArchive);
     });
 
-    // Local dev server refresh button
+    // Universal refresh button (live scrape on localhost; cache-busted raw GitHub fetch on GitHub Pages)
     $('refreshBtn').addEventListener('click', async () => {
       const btn = $('refreshBtn');
-      const label = btn.querySelector('span');
+      const label = btn.querySelector('.btn-refresh-label');
+      const isLocal = (location.hostname === 'localhost' || location.hostname === '127.0.0.1');
       btn.disabled = true;
       btn.classList.add('spinning');
-      label.textContent = 'Обновляю…';
+      if (label) label.textContent = 'Обновляю…';
       try {
-        const resp = await fetch('/api/refresh', { method: 'POST' });
-        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        if (isLocal) {
+          const resp = await fetch('/api/refresh', { method: 'POST' });
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        }
+        const prevLocal = state.index && state.index.latestObs ? state.index.latestObs.local : '';
         state.indexCache = {};
         state.monthCache = {};
         state.archiveCache = {};
-        state.catalog = await fetchJson('./data/stations.json');
-        await selectStation(state.stationId, false);
+        state.catalog = await fetchJson('./data/stations.json', !isLocal);
+        await loadStationBase(state.stationId, !isLocal);
+        renderHeroAndStations();
+        const key = state.currentKey || chooseInitialKey(state.index.months);
+        const doc = await loadMonth(state.stationId, key, !isLocal);
+        renderMonthControls();
+        renderMonitor(doc);
+        if (state.currentTab === 'archive') {
+          const arch = await loadArchive(state.stationId, key, !isLocal);
+          renderArchiveTab(arch);
+        }
+        const nextLocal = state.index && state.index.latestObs ? state.index.latestObs.local : '';
         btn.classList.remove('spinning');
-        label.textContent = 'Готово ✓';
-        setTimeout(() => { label.textContent = 'Обновить'; btn.disabled = false; }, 1600);
+        if (label) label.textContent = 'Готово ✓';
+        const shortNext = nextLocal.replace(/\.\d{4}\s+/, ' ');
+        if (nextLocal && nextLocal !== prevLocal) {
+          showToast(`Данные обновлены · сводка ${shortNext}`);
+        } else {
+          showToast(`Данные актуальны · сводка ${shortNext || state.index.updatedLocal}`);
+        }
+        setTimeout(() => { if (label) label.textContent = 'Обновить'; btn.disabled = false; }, 1400);
       } catch (err) {
         btn.classList.remove('spinning');
-        label.textContent = 'Ошибка';
-        setTimeout(() => { label.textContent = 'Обновить'; btn.disabled = false; }, 2000);
+        if (label) label.textContent = 'Ошибка';
+        showToast('Не удалось загрузить обновление');
+        setTimeout(() => { if (label) label.textContent = 'Обновить'; btn.disabled = false; }, 1800);
       }
     });
   }

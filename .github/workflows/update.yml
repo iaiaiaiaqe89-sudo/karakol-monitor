@@ -2,8 +2,8 @@ name: Update Karakol Weather Monitor
 
 on:
   schedule:
-    # Runs 4 times a day (00:30, 06:30, 12:30, 18:30 UTC = 06:30, 12:30, 18:30, 00:30 Bishkek)
-    - cron: '30 0,6,12,18 * * *'
+    # Runs every 3 hours (25 min after each synoptic term: 00, 03, 06, 09, 12, 15, 18, 21 UTC)
+    - cron: '25 */3 * * *'
   workflow_dispatch:
 
 permissions:

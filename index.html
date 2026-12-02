@@ -22,7 +22,7 @@
       document.documentElement.setAttribute('data-theme', t);
     })();
   </script>
-  <link rel="stylesheet" href="./styles.css?v=6">
+  <link rel="stylesheet" href="./styles.css?v=7">
 </head>
 <body>
   <!-- Subtle ambient alpine sky washes -->
@@ -73,9 +73,9 @@
 
       <div class="hero-actions">
         <div id="liveBadge" class="live-glass" hidden></div>
-        <button id="refreshBtn" class="btn-glass" type="button" hidden title="Обновить сводки с pogodaiklimat.ru">
+        <button id="refreshBtn" class="btn-glass" type="button" title="Проверить и загрузить свежие данные" aria-label="Обновить данные">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
-          <span>Обновить</span>
+          <span class="btn-refresh-label">Обновить</span>
         </button>
         <button id="themeBtn" class="btn-icon-glass" type="button" aria-label="Переключить тему" title="Светлая / тёмная тема">
           <svg class="ico-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
@@ -151,6 +151,7 @@
           <svg id="tempChart" class="chart-svg" role="img" aria-label="График хода температуры воздуха"></svg>
           <div id="chartTooltip" class="chart-tooltip" hidden></div>
         </div>
+        <div id="mobileDayCard" class="day-inspector" hidden></div>
         <div class="legend">
           <span class="leg"><i class="sw sw-line sw-red"></i>Максимум</span>
           <span class="leg"><i class="sw sw-line sw-green"></i>Средняя</span>
@@ -351,6 +352,8 @@
     </div>
   </footer>
 
-  <script src="./app.js?v=8"></script>
+  <div id="toast" class="toast" hidden role="status" aria-live="polite"></div>
+
+  <script src="./app.js?v=10"></script>
 </body>
 </html>
