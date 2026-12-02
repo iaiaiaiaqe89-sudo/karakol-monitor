@@ -147,7 +147,20 @@
   }
 
   const GH_REPO = 'iaiaiaiaqe89-sudo/karakol-monitor';
+  // Optional Cloudflare Worker URL for <1s direct live refresh from pogodaiklimat.ru
+  // (can also be set once via ?worker=https://your-worker.workers.dev)
+  const DEFAULT_LIVE_WORKER = '';
   let latestGitRef = 'main';
+
+  function getLiveWorkerUrl() {
+    const p = new URLSearchParams(location.search).get('worker');
+    if (p && /^https:\/\/[a-z0-9.-]+/i.test(p)) {
+      const clean = p.replace(/\/+$/, '');
+      localStorage.setItem('kg-worker', clean);
+      return clean;
+    }
+    return (localStorage.getItem('kg-worker') || DEFAULT_LIVE_WORKER || '').replace(/\/+$/, '');
+  }
 
   async function resolveLatestCommitSha() {
     try {
@@ -1696,9 +1709,38 @@
       btn.classList.add('spinning');
       if (label) label.textContent = 'Обновляю…';
       try {
+        const workerUrl = getLiveWorkerUrl();
+        const key = state.currentKey || chooseInitialKey(state.index.months);
+        const [yr, mo] = key.split('-').map(Number);
+
         if (isLocal) {
           const resp = await fetch('/api/refresh', { method: 'POST' });
           if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        } else if (workerUrl) {
+          // Direct <1s live scrape from pogodaiklimat.ru via Cloudflare Worker!
+          const r = await fetch(`${workerUrl}/live?station=${state.stationId}&month=${mo}&year=${yr}&_=${Date.now()}`, { cache: 'no-store' });
+          if (!r.ok) throw new Error(`Worker HTTP ${r.status}`);
+          const payload = await r.json();
+          if (!payload.ok || !payload.daily) throw new Error(payload.error || 'Worker error');
+          const ck = `${state.stationId}/${key}`;
+          state.monthCache[ck] = payload.daily;
+          state.archiveCache[ck] = payload.archive;
+          if (payload.daily.latestObs) {
+            state.index.latestObs = payload.daily.latestObs;
+            state.index.updatedLocal = payload.daily.updatedLocal;
+            const catItem = state.catalog.stations.find((s) => s.id === state.stationId);
+            if (catItem) catItem.latestObs = payload.daily.latestObs;
+          }
+          renderHeroAndStations();
+          renderMonthControls();
+          renderMonitor(payload.daily);
+          if (state.currentTab === 'archive') renderArchiveTab(payload.archive);
+          const shortNext = (payload.daily.latestObs ? payload.daily.latestObs.local : payload.daily.updatedLocal).replace(/\.\d{4}\s+/, ' ');
+          btn.classList.remove('spinning');
+          if (label) label.textContent = 'Готово ✓';
+          showToast(`Обновлено вживую · сводка ${shortNext}`);
+          setTimeout(() => { if (label) label.textContent = 'Обновить'; btn.disabled = false; }, 1400);
+          return;
         } else {
           await resolveLatestCommitSha();
         }
@@ -1709,7 +1751,6 @@
         state.catalog = await fetchJson('./data/stations.json', !isLocal);
         await loadStationBase(state.stationId, !isLocal);
         renderHeroAndStations();
-        const key = state.currentKey || chooseInitialKey(state.index.months);
         const doc = await loadMonth(state.stationId, key, !isLocal);
         renderMonthControls();
         renderMonitor(doc);

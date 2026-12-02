@@ -104,10 +104,11 @@ def interpolate_daily_normals(monthly_12):
 
     eff = list(monthly_12)
     a0, a, b = 0.0, [], []
+    # Smooth 4-harmonic Epstein fit (avoids 5th-harmonic edge wiggle on transition dates like Dec 1)
     for _ in range(30):
         a0 = sum(eff) / 12.0
         a, b = [], []
-        for k in range(1, 6):
+        for k in range(1, 5):
             ak = (2.0 / 12.0) * sum(eff[m] * math.cos(2 * math.pi * k * mids[m]) for m in range(12))
             bk = (2.0 / 12.0) * sum(eff[m] * math.sin(2 * math.pi * k * mids[m]) for m in range(12))
             corr = (math.pi * k / 12.0) / math.sin(math.pi * k / 12.0)
@@ -117,7 +118,7 @@ def interpolate_daily_normals(monthly_12):
             m_vals = []
             for d in range(DAYS_IN_MONTH[m]):
                 t = (cum[m] + d + 0.5) / 365.0
-                v = a0 + sum(a[k - 1] * math.cos(2 * math.pi * k * t) + b[k - 1] * math.sin(2 * math.pi * k * t) for k in range(1, 6))
+                v = a0 + sum(a[k - 1] * math.cos(2 * math.pi * k * t) + b[k - 1] * math.sin(2 * math.pi * k * t) for k in range(1, 5))
                 m_vals.append(v)
             eff[m] += (monthly_12[m] - sum(m_vals) / len(m_vals)) * 0.8
 
@@ -125,7 +126,7 @@ def interpolate_daily_normals(monthly_12):
     for m in range(12):
         for d in range(DAYS_IN_MONTH[m]):
             t = (cum[m] + d + 0.5) / 365.0
-            v = a0 + sum(a[k - 1] * math.cos(2 * math.pi * k * t) + b[k - 1] * math.sin(2 * math.pi * k * t) for k in range(1, 6))
+            v = a0 + sum(a[k - 1] * math.cos(2 * math.pi * k * t) + b[k - 1] * math.sin(2 * math.pi * k * t) for k in range(1, 5))
             daily[f'{m+1:02d}-{d+1:02d}'] = round(v, 1)
     daily['02-29'] = round((daily['02-28'] + daily['03-01']) / 2.0, 1)
     return daily

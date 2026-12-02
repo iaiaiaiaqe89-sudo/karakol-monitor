@@ -185,17 +185,34 @@ def aggregate_month(sid, year, month, obs, now_utc):
     valid_avgs, valid_mins, valid_maxs = [], [], []
     total_precip = 0.0
 
+    # Lookup map of all raw T readings by UTC timestamp for single 3-hour gap interpolation
+    t_by_dt = {o['dt']: o['T'] for o in obs if o['T'] is not None}
+
     for day in range(1, max_day + 1):
         d0_utc = datetime(year, month, day, 0, tzinfo=timezone.utc)
         win_start = d0_utc - timedelta(hours=6)
         win_end = d0_utc + timedelta(hours=15)
 
         sub = [o for o in obs if win_start <= o['dt'] <= win_end]
-        ts = [o['T'] for o in sub if o['T'] is not None]
+        ts_raw = [o['T'] for o in sub if o['T'] is not None]
+
+        # Standard WMO/Roshydromet single-term gap interpolation: if a single 3-hour slot
+        # inside the 8-term window is missing, linearly interpolate from its +-3h neighbors
+        # so missing one midday or night term doesn't bias the daily mean by +-0.6°C.
+        ts_for_mean = []
+        for step in range(8):
+            slot_dt = win_start + timedelta(hours=step * 3)
+            if slot_dt in t_by_dt:
+                ts_for_mean.append(t_by_dt[slot_dt])
+            else:
+                prev_t = t_by_dt.get(slot_dt - timedelta(hours=3))
+                next_t = t_by_dt.get(slot_dt + timedelta(hours=3))
+                if prev_t is not None and next_t is not None:
+                    ts_for_mean.append((prev_t + next_t) / 2.0)
 
         same_day = [o for o in obs if o['dt'].year == year and o['dt'].month == month and o['dt'].day == day]
-        tmins = list(ts) + [o['Tmin'] for o in same_day if o['dt'].hour in (3, 6) and o['Tmin'] is not None]
-        tmaxs = list(ts) + [o['Tmax'] for o in same_day if o['dt'].hour in (15, 18) and o['Tmax'] is not None]
+        tmins = list(ts_raw) + [o['Tmin'] for o in same_day if o['dt'].hour in (3, 6) and o['Tmin'] is not None]
+        tmaxs = list(ts_raw) + [o['Tmax'] for o in same_day if o['dt'].hour in (15, 18) and o['Tmax'] is not None]
 
         r_night = [o['R'] for o in same_day if o['dt'].hour in (3, 6) and o['R'] is not None]
         r_day = [o['R'] for o in same_day if o['dt'].hour in (15, 18) and o['R'] is not None]
@@ -205,15 +222,15 @@ def aggregate_month(sid, year, month, obs, now_utc):
         snow = round(max(snow_vals), 1) if snow_vals else None
         is_partial = is_current_month and day == now_local.day and now_utc < win_end
 
-        if not ts and not tmins and not tmaxs:
+        if not ts_raw and not tmins and not tmaxs:
             days.append({'day': day, 'tMin': None, 'tMean': None, 'tMax': None, 'precip': None, 'snow': snow, 'obs': 0, 'partial': is_partial})
             continue
 
         t_min = round(min(tmins), 1) if tmins else None
-        t_mean = round(sum(ts) / len(ts), 1) if ts else None
+        t_mean = round(sum(ts_for_mean) / len(ts_for_mean), 1) if ts_for_mean else (round(sum(ts_raw) / len(ts_raw), 1) if ts_raw else None)
         t_max = round(max(tmaxs), 1) if tmaxs else None
 
-        days.append({'day': day, 'tMin': t_min, 'tMean': t_mean, 'tMax': t_max, 'precip': r_sum, 'snow': snow, 'obs': len(ts), 'partial': is_partial})
+        days.append({'day': day, 'tMin': t_min, 'tMean': t_mean, 'tMax': t_max, 'precip': r_sum, 'snow': snow, 'obs': len(ts_raw), 'partial': is_partial})
         if t_mean is not None:
             valid_avgs.append(t_mean)
         if t_min is not None:
