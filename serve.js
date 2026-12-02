@@ -25,7 +25,7 @@ const server = http.createServer((req, res) => {
   const urlPath = (req.url || '/').split('?')[0];
 
   if (req.method === 'POST' && urlPath === '/api/refresh') {
-    execFile('python3', [path.join(ROOT, 'scripts', 'update_data.py')], { timeout: 45000 }, (err, stdout, stderr) => {
+    execFile('python3', [path.join(ROOT, 'scripts', 'update_data.py')], { timeout: 90000 }, (err, stdout, stderr) => {
       if (err) {
         res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ ok: false, error: stderr || err.message }));

@@ -23,15 +23,11 @@
       document.documentElement.setAttribute('data-theme', t);
     })();
   </script>
-  <link rel="stylesheet" href="./styles.css?v=9">
+  <link rel="stylesheet" href="./styles.css?v=10">
 </head>
 <body>
-  <!-- Subtle ambient alpine sky washes -->
-  <div class="ambient" aria-hidden="true">
-    <div class="orb orb-1"></div>
-    <div class="orb orb-2"></div>
-    <div class="orb orb-3"></div>
-  </div>
+  <!-- Lightweight static ambient sky wash (zero GPU blur cost) -->
+  <div class="ambient" aria-hidden="true"></div>
 
   <!-- Hero Observatory Header -->
   <header class="hero">
@@ -260,11 +256,17 @@
       <section class="glass-card map-card">
         <div id="stationsMap" class="stations-map" role="region" aria-label="Интерактивная карта метеостанций"></div>
         <div class="map-legend">
-          <span class="mleg"><i class="msw msw-frigid"></i>&le; &minus;10°</span>
-          <span class="mleg"><i class="msw msw-cold"></i>&minus;10…0°</span>
-          <span class="mleg"><i class="msw msw-mild"></i>0…+10°</span>
-          <span class="mleg"><i class="msw msw-warm"></i>+10…+20°</span>
-          <span class="mleg"><i class="msw msw-hot"></i>&ge; +20°</span>
+          <div class="thermal-scale" aria-label="Температурная шкала">
+            <div class="thermal-bar"></div>
+            <div class="thermal-ticks">
+              <span>&minus;20°</span>
+              <span>&minus;10°</span>
+              <span>0°</span>
+              <span>+10°</span>
+              <span>+20°</span>
+              <span>+35°</span>
+            </div>
+          </div>
           <span class="map-legend-right" id="mapUpdatedLabel"></span>
         </div>
       </section>
@@ -385,6 +387,6 @@
   <div id="toast" class="toast" hidden role="status" aria-live="polite"></div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-  <script src="./app.js?v=15"></script>
+  <script src="./app.js?v=16"></script>
 </body>
 </html>

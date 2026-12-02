@@ -296,6 +296,64 @@ async function handleLive(url) {
   return jsonResponse({ ok: true, daily, archive });
 }
 
+const ALL_STATION_IDS = Object.keys(STATION_UTC_OFFSET);
+
+async function fetchLatestForStation(sid, defaultYear) {
+  try {
+    const html = await fetchHtml(`https://www.pogodaiklimat.ru/weather.php?id=${sid}`);
+    const obs = parseWeatherHtml(html, defaultYear);
+    if (!obs.length) return [sid, null];
+    const lo = obs[obs.length - 1];
+    const offsetHrs = STATION_UTC_OFFSET[sid] ?? 6;
+    return [sid, {
+      utc: `${lo.yr}-${pad2(lo.mm)}-${pad2(lo.dd)} ${pad2(lo.hr)}:00 UTC`,
+      local: fmtLocal(lo.ms, offsetHrs),
+      T: lo.T, wdir: lo.wdir, wspd: lo.wspd, cloud: lo.cloud, phen: lo.phen, Po: lo.Po, S: lo.S,
+    }];
+  } catch (_) {
+    return [sid, null];
+  }
+}
+
+async function handleLiveAll(url, request) {
+  const batch = url.searchParams.get('batch') || 'all';
+  const force = url.searchParams.get('force') === '1';
+  const cache = typeof caches !== 'undefined' ? caches.default : null;
+  const cacheKey = new Request(`https://monitor-kg.cache/live-all/${batch}`);
+
+  if (cache && !force) {
+    const cached = await cache.match(cacheKey);
+    if (cached) return cached;
+  }
+
+  let ids = ALL_STATION_IDS;
+  if (batch === '1') ids = ALL_STATION_IDS.slice(0, 21);
+  else if (batch === '2') ids = ALL_STATION_IDS.slice(21);
+
+  const nowMs = Date.now();
+  const yr = new Date(nowMs).getUTCFullYear();
+  const stations = {};
+
+  // Fetch in chunks of 10 for speed without overwhelming upstream
+  for (let i = 0; i < ids.length; i += 10) {
+    const chunk = ids.slice(i, i + 10);
+    const res = await Promise.all(chunk.map((sid) => fetchLatestForStation(sid, yr)));
+    for (const [sid, lo] of res) {
+      if (lo) stations[sid] = lo;
+    }
+  }
+
+  const resp = jsonResponse(
+    { ok: true, batch, count: Object.keys(stations).length, updatedLocal: fmtLocal(nowMs, 6), stations },
+    200,
+    { 'Cache-Control': force ? 'no-store' : 'public, max-age=90' }
+  );
+  if (cache && Object.keys(stations).length > 0) {
+    try { await cache.put(cacheKey, resp.clone()); } catch (_) { /* ignore */ }
+  }
+  return resp;
+}
+
 async function triggerGitHubUpdate(env) {
   if (!env || !env.GH_TOKEN) return;
   await fetch(`https://api.github.com/repos/${GH_REPO}/actions/workflows/${GH_WORKFLOW}/dispatches`, {
@@ -326,7 +384,14 @@ export default {
         return jsonResponse({ ok: false, error: String(err) }, 502);
       }
     }
-    return jsonResponse({ ok: false, error: 'Use /live?station=36948&month=12&year=2026' }, 404);
+    if (url.pathname === '/live-all') {
+      try {
+        return await handleLiveAll(url, request);
+      } catch (err) {
+        return jsonResponse({ ok: false, error: String(err) }, 502);
+      }
+    }
+    return jsonResponse({ ok: false, error: 'Use /live?station=36948 or /live-all?batch=1' }, 404);
   },
 
   async scheduled(event, env, ctx) {

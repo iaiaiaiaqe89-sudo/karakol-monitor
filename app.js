@@ -148,6 +148,75 @@
     positionGlider('normSeg', 'segGlider', '.seg-btn.active');
   }
 
+  const TEMP_STOPS = [
+    [-24, [88, 28, 135]],   // полярный фиолет
+    [-16, [49, 46, 129]],   // арктический индиго
+    [-10, [30, 64, 175]],   // крепкий мороз
+    [ -5, [37, 99, 235]],   // мороз
+    [ -1, [2, 132, 199]],   // лёгкий минус
+    [  2, [8, 145, 178]],   // около нуля (бирюза)
+    [  6, [13, 148, 136]],  // прохладно (морская волна)
+    [ 10, [22, 163, 74]],   // свежо (изумруд)
+    [ 15, [101, 163, 13]],  // приятно тепло (лайм)
+    [ 20, [202, 138, 4]],   // тепло (янтарное золото)
+    [ 25, [234, 88, 12]],   // жарко (оранжевый)
+    [ 31, [220, 38, 38]],   // зной (алый)
+    [ 38, [153, 27, 27]],   // экстремальная жара
+  ];
+
+  function tempRgb(t) {
+    if (t === null || t === undefined || Number.isNaN(t)) return [100, 116, 139];
+    if (t <= TEMP_STOPS[0][0]) return TEMP_STOPS[0][1];
+    const last = TEMP_STOPS[TEMP_STOPS.length - 1];
+    if (t >= last[0]) return last[1];
+    for (let i = 0; i < TEMP_STOPS.length - 1; i++) {
+      const [t0, c0] = TEMP_STOPS[i];
+      const [t1, c1] = TEMP_STOPS[i + 1];
+      if (t >= t0 && t <= t1) {
+        const f = (t - t0) / (t1 - t0);
+        return [
+          Math.round(c0[0] + (c1[0] - c0[0]) * f),
+          Math.round(c0[1] + (c1[1] - c0[1]) * f),
+          Math.round(c0[2] + (c1[2] - c0[2]) * f),
+        ];
+      }
+    }
+    return [100, 116, 139];
+  }
+
+  function tempPillBg(t) {
+    const [r, g, b] = tempRgb(t);
+    return `rgb(${r},${g},${b})`;
+  }
+
+  function tempTextColor(t) {
+    if (t === null || t === undefined || Number.isNaN(t)) return 'var(--muted)';
+    let [r, g, b] = tempRgb(t);
+    if (isDark()) {
+      // Lift dark blues/purples so they stay bright & crisp on Midnight Alpine backgrounds
+      r = Math.round(r + (255 - r) * 0.36);
+      g = Math.round(g + (255 - g) * 0.36);
+      b = Math.round(b + (255 - b) * 0.36);
+    } else {
+      // Slightly deepen warm yellows for WCAG contrast on light cards
+      r = Math.round(r * 0.86);
+      g = Math.round(g * 0.86);
+      b = Math.round(b * 0.86);
+    }
+    return `rgb(${r},${g},${b})`;
+  }
+
+  function tempSoftBadgeStyle(t) {
+    if (t === null || t === undefined || Number.isNaN(t)) return '';
+    const [r, g, b] = tempRgb(t);
+    const alpha = isDark() ? 0.22 : 0.14;
+    return `background:rgba(${r},${g},${b},${alpha});color:${tempTextColor(t)}`;
+  }
+
+  let tipVisible = false;
+  let activeTableRow = null;
+  let stationReqSeq = 0;
+
   function applyTheme(next) {
     state.theme = next;
     document.documentElement.setAttribute('data-theme', next);
@@ -156,6 +225,7 @@
     if (meta) meta.setAttribute('content', next === 'dark' ? '#050d1c' : '#0b1f3a');
     if (state.lastEnriched && state.lastDoc) renderTemperatureChart(state.lastEnriched, state.lastDoc);
     if (state.mapInstance) updateMapTiles();
+    if (!$('tab-archive').hidden && state.lastArchive) renderArchiveTab(state.lastArchive);
     if (!$('tab-climate').hidden) renderAnnualChart();
     if (!$('tab-chronicle').hidden) renderChronicleTab();
   }
@@ -405,6 +475,7 @@
 
     const mapBtn = document.createElement('button');
     mapBtn.type = 'button';
+    mapBtn.dataset.stripRole = 'map';
     mapBtn.className = 'st-chip st-chip-map' + (state.currentTab === 'map' ? ' active' : '');
     mapBtn.innerHTML = '<span>🗺 Карта</span>';
     mapBtn.addEventListener('click', () => switchTab('map'));
@@ -420,12 +491,14 @@
     list.forEach((s) => {
       const btn = document.createElement('button');
       btn.type = 'button';
+      btn.dataset.stripSid = s.id;
       btn.className = 'st-chip' + (s.id === state.stationId && state.currentTab !== 'map' ? ' active' : '');
-      const tStr = s.latestObs && s.latestObs.T !== null ? `<span class="st-chip-t">${fmtT(s.latestObs.T, true)}°</span>` : '';
+      const hasT = s.latestObs && s.latestObs.T !== null;
+      const tStr = hasT ? `<span class="st-chip-t" style="color:${s.id === state.stationId && state.currentTab !== 'map' ? '#e0f2fe' : tempTextColor(s.latestObs.T)}">${fmtT(s.latestObs.T, true)}°</span>` : '';
       btn.innerHTML = `<span>${s.name}</span>${tStr}`;
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
+        await selectStation(s.id);
         if (state.currentTab === 'map') switchTab('monitor');
-        selectStation(s.id);
       });
       strip.appendChild(btn);
     });
@@ -436,6 +509,27 @@
     more.textContent = `Все ${state.catalog.stations.length} ▾`;
     more.addEventListener('click', openStationModal);
     strip.appendChild(more);
+  }
+
+  function syncStripActive() {
+    const strip = $('stationStrip');
+    if (!strip) return;
+    const onMap = state.currentTab === 'map';
+    strip.querySelectorAll('.st-chip').forEach((btn) => {
+      if (btn.dataset.stripRole === 'map') {
+        btn.classList.toggle('active', onMap);
+      } else if (btn.dataset.stripSid) {
+        const isAct = !onMap && btn.dataset.stripSid === state.stationId;
+        btn.classList.toggle('active', isAct);
+        const tEl = btn.querySelector('.st-chip-t');
+        if (tEl && state.catalog) {
+          const st = state.catalog.stations.find((x) => x.id === btn.dataset.stripSid);
+          if (st && st.latestObs && st.latestObs.T !== null) {
+            tEl.style.color = isAct ? '#e0f2fe' : tempTextColor(st.latestObs.T);
+          }
+        }
+      }
+    });
   }
 
   function renderStationModalList(query = '') {
@@ -467,18 +561,17 @@
         card.type = 'button';
         card.className = 'st-card' + (s.id === state.stationId ? ' active' : '');
         const t = s.latestObs && s.latestObs.T !== null ? s.latestObs.T : null;
-        const tCls = t === null ? 'c-muted' : (t > 10 ? 'c-red' : (t < 0 ? 'c-blue' : 'c-green'));
         card.innerHTML = `
           <div>
             <div class="st-card-name">${s.name}</div>
             <div class="st-card-meta">ВМО ${s.id} · ${s.elevation} м</div>
           </div>
-          <div class="st-card-temp ${tCls}">${t !== null ? fmtT(t, true) + '°' : '—'}</div>
+          <div class="st-card-temp" style="color:${tempTextColor(t)}">${t !== null ? fmtT(t, true) + '°' : '—'}</div>
         `;
-        card.addEventListener('click', () => {
+        card.addEventListener('click', async () => {
           closeStationModal();
+          await selectStation(s.id);
           if (state.currentTab === 'map') switchTab('monitor');
-          selectStation(s.id);
         });
         grid.appendChild(card);
       });
@@ -506,13 +599,40 @@
   }
 
   /* ===================== TAB 3: INTERACTIVE STATION MAP ===================== */
-  function tempPinClass(t) {
-    if (t === null || t === undefined) return 'wx-pin-na';
-    if (t <= -10) return 'wx-pin-frigid';
-    if (t < 0) return 'wx-pin-cold';
-    if (t < 10) return 'wx-pin-mild';
-    if (t < 20) return 'wx-pin-warm';
-    return 'wx-pin-hot';
+  function buildMapPopupEl(s) {
+    const t = s.latestObs && s.latestObs.T !== null ? s.latestObs.T : null;
+    const lo = s.latestObs;
+    const wind = lo && lo.wspd !== null ? `${lo.wdir || ''} ${lo.wspd} м/с`.trim() : '';
+    const dtShort = lo && lo.local ? lo.local.replace(/\.\d{4}\s+/, ' ') : '';
+    const tzLabel = `UTC+${s.utcOffset || 6}`;
+
+    const popupEl = document.createElement('div');
+    popupEl.innerHTML = `
+      <div class="mp-head">
+        <span class="mp-name">${s.name}</span>
+        <span class="mp-temp" style="color:${tempTextColor(t)}">${t !== null ? fmtT(t, true) + '°C' : '—'}</span>
+      </div>
+      <div class="mp-meta">ВМО ${s.id} · ${s.elevation} м · ${s.group}</div>
+      <div class="mp-obs">${dtShort ? `${dtShort} (${tzLabel})` : 'Нет свежей сводки'}${wind ? ` · ${wind}` : ''}</div>
+      <button type="button" class="mp-btn">Открыть монитор →</button>
+    `;
+    const btn = popupEl.querySelector('.mp-btn');
+    btn.addEventListener('click', async (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      btn.disabled = true;
+      btn.textContent = 'Загружаю…';
+      try {
+        await selectStation(s.id);
+        if (state.mapInstance) state.mapInstance.closePopup();
+        await switchTab('monitor');
+      } catch (err) {
+        btn.disabled = false;
+        btn.textContent = 'Открыть монитор →';
+        showToast('Не удалось загрузить станцию');
+      }
+    });
+    return popupEl;
   }
 
   function updateMapTiles() {
@@ -578,40 +698,19 @@
       const tText = t !== null ? `${fmtT(t, true)}°` : '—';
       const active = s.id === state.stationId;
       const major = MAJOR_MAP_IDS.has(s.id);
-      const cls = `wx-pin ${tempPinClass(t)}${major ? ' is-major' : ''}${active ? ' is-active' : ''}`;
+      const cls = `wx-pin${major ? ' is-major' : ''}${active ? ' is-active' : ''}`;
       const zOff = active ? 150 : (major ? 60 : 0);
 
       const icon = L.divIcon({
         className: 'wx-pin-wrap',
-        html: `<div class="${cls}"><span class="wx-pin-pill">${tText}</span><span class="wx-pin-name">${s.name}</span></div>`,
+        html: `<div class="${cls}"><span class="wx-pin-pill" style="background:${tempPillBg(t)}">${tText}</span><span class="wx-pin-name">${s.name}</span></div>`,
         iconSize: [0, 0],
         iconAnchor: [0, 0],
       });
 
       const marker = L.marker([s.lat, s.lon], { icon, zIndexOffset: zOff });
-      const lo = s.latestObs;
-      const wind = lo && lo.wspd !== null ? `${lo.wdir || ''} ${lo.wspd} м/с`.trim() : '';
-      const dtShort = lo && lo.local ? lo.local.replace(/\.\d{4}\s+/, ' ') : '';
-      const tzLabel = `UTC+${s.utcOffset || 6}`;
-      const tCls = t === null ? 'c-muted' : (t > 10 ? 'c-red' : (t < 0 ? 'c-blue' : 'c-green'));
-
-      const popupEl = document.createElement('div');
-      popupEl.innerHTML = `
-        <div class="mp-head">
-          <span class="mp-name">${s.name}</span>
-          <span class="mp-temp ${tCls}">${t !== null ? fmtT(t, true) + '°C' : '—'}</span>
-        </div>
-        <div class="mp-meta">ВМО ${s.id} · ${s.elevation} м · ${s.group}</div>
-        <div class="mp-obs">${dtShort ? `${dtShort} (${tzLabel})` : 'Нет свежей сводки'}${wind ? ` · ${wind}` : ''}</div>
-        <button type="button" class="mp-btn">Открыть монитор →</button>
-      `;
-      popupEl.querySelector('.mp-btn').addEventListener('click', () => {
-        state.mapInstance.closePopup();
-        switchTab('monitor');
-        selectStation(s.id);
-      });
-
-      marker.bindPopup(popupEl, { maxWidth: 260, closeButton: true, offset: [0, -10] });
+      // Build popup lazily on open (saves 41x upfront DOM allocations)
+      marker.bindPopup(() => buildMapPopupEl(s), { maxWidth: 260, closeButton: true, offset: [0, -10] });
       marker.addTo(state.mapMarkersLayer);
     });
 
@@ -642,6 +741,7 @@
         zoom: 7,
         zoomControl: true,
         scrollWheelZoom: true,
+        preferCanvas: true,
       });
       state.mapInstance.on('zoomend', syncMapZoomClass);
       updateMapTiles();
@@ -931,22 +1031,40 @@
     `;
   }
 
+  function setActiveTableRow(day) {
+    if (activeTableRow) {
+      if (Number(activeTableRow.dataset.day) === day) return;
+      activeTableRow.classList.remove('row-active');
+      activeTableRow = null;
+    }
+    if (day !== null && day !== undefined) {
+      const row = document.querySelector(`#dailyTableBody tr[data-day="${day}"]`);
+      if (row) {
+        row.classList.add('row-active');
+        activeTableRow = row;
+      }
+    }
+  }
+
   function dismissAllChartTips(clearDocked = true) {
-    const t1 = $('chartTooltip'); if (t1) t1.hidden = true;
-    const t2 = $('annualTooltip'); if (t2) t2.hidden = true;
-    const t3 = $('chronTooltip'); if (t3) t3.hidden = true;
+    if (!tipVisible && !clearDocked) return;
+    const t1 = $('chartTooltip'); if (t1 && !t1.hidden) t1.hidden = true;
+    const t2 = $('annualTooltip'); if (t2 && !t2.hidden) t2.hidden = true;
+    const t3 = $('chronTooltip'); if (t3 && !t3.hidden) t3.hidden = true;
     if (clearDocked) {
-      const card = $('mobileDayCard'); if (card) card.hidden = true;
+      const card = $('mobileDayCard'); if (card && !card.hidden) card.hidden = true;
       const g = document.getElementById('chartGuide');
       if (g) g.setAttribute('visibility', 'hidden');
-      document.querySelectorAll('#dailyTableBody tr.row-active').forEach((r) => r.classList.remove('row-active'));
+      setActiveTableRow(null);
+      tipVisible = false;
+    } else {
+      const card = $('mobileDayCard');
+      tipVisible = Boolean(card && !card.hidden);
     }
   }
 
   function highlightDay(day, docked = false) {
-    document.querySelectorAll('#dailyTableBody tr').forEach((tr) => {
-      tr.classList.toggle('row-active', Number(tr.dataset.day) === day);
-    });
+    setActiveTableRow(day);
     const guide = document.getElementById('chartGuide');
     if (guide && guide._showDay) guide._showDay(day, docked);
   }
@@ -1122,7 +1240,6 @@
             fill: pal.red,
             stroke: rec.brokenMaxThisYear ? pal.dotStroke : null,
             'stroke-width': rec.brokenMaxThisYear ? 1.5 : null,
-            class: 'svg-pop', style: `--delay:${120 + d * 10}ms`,
           }));
         }
         if (rec.min !== null) {
@@ -1133,7 +1250,6 @@
             fill: pal.blue,
             stroke: rec.brokenMinThisYear ? pal.dotStroke : null,
             'stroke-width': rec.brokenMinThisYear ? 1.5 : null,
-            class: 'svg-pop', style: `--delay:${120 + d * 10}ms`,
           }));
         }
       }
@@ -1237,6 +1353,7 @@
         `;
         card.querySelector('.di-close').addEventListener('click', () => dismissAllChartTips(true));
         card.hidden = false;
+        tipVisible = true;
         return;
       }
 
@@ -1264,9 +1381,10 @@
       }
       tooltip.innerHTML = html;
       tooltip.hidden = false;
+      tipVisible = true;
 
       const wrap = $('tempChartWrap');
-      const rect = svg.getBoundingClientRect();
+      const rect = cachedSvgRect || svg.getBoundingClientRect();
       const px = pointerX !== null ? pointerX : (x / W) * rect.width;
       const py = pointerY !== null ? pointerY : 24;
       const ttW = tooltip.offsetWidth || 235;
@@ -1278,22 +1396,26 @@
 
     guideGroup._showDay = (d, docked = false) => showDayTooltip(d, null, null, docked);
 
+    let cachedSvgRect = null;
+    let lastHoverDay = null;
     const hit = svgEl('rect', { x: pad.left, y: pad.top, width: plotW, height: H - pad.top - 10, fill: 'transparent', style: 'cursor: crosshair;' });
     const dayFromClientX = (clientX) => {
-      const rect = svg.getBoundingClientRect();
+      const rect = cachedSvgRect || svg.getBoundingClientRect();
       const relX = ((clientX - rect.left) / rect.width) * W;
       const frac = Math.max(0, Math.min(1, (relX - pad.left) / plotW));
       return { day: Math.round(frac * (daysTotal - 1)) + 1, rect };
     };
 
+    hit.addEventListener('pointerenter', () => { cachedSvgRect = svg.getBoundingClientRect(); }, { passive: true });
     // Desktop mouse hover only — narrow/mobile viewports NEVER open cards on move or scroll!
     hit.addEventListener('pointermove', (ev) => {
       if (ev.pointerType !== 'mouse' || window.innerWidth <= 760) return;
       const { day, rect } = dayFromClientX(ev.clientX);
+      if (day !== lastHoverDay) {
+        lastHoverDay = day;
+        setActiveTableRow(day);
+      }
       showDayTooltip(day, ev.clientX - rect.left, ev.clientY - rect.top - 20, false);
-      document.querySelectorAll('#dailyTableBody tr').forEach((tr) => {
-        tr.classList.toggle('row-active', Number(tr.dataset.day) === day);
-      });
     });
 
     // Deliberate tap only (movement < 10px and no page scroll) -> clean docked card below chart
@@ -1301,6 +1423,7 @@
     let lastTappedDay = null;
     hit.addEventListener('pointerdown', (ev) => {
       if (ev.pointerType === 'mouse' && window.innerWidth > 760) return;
+      cachedSvgRect = svg.getBoundingClientRect();
       tapStart = { x: ev.clientX, y: ev.clientY, scrollY: window.scrollY };
     }, { passive: true });
     hit.addEventListener('pointerup', (ev) => {
@@ -1322,11 +1445,14 @@
     hit.addEventListener('pointercancel', () => { tapStart = null; }, { passive: true });
 
     const hideHoverTip = () => {
+      cachedSvgRect = null;
+      lastHoverDay = null;
       tooltip.hidden = true;
       const card = $('mobileDayCard');
       if (!card || card.hidden) {
         guideGroup.setAttribute('visibility', 'hidden');
-        document.querySelectorAll('#dailyTableBody tr.row-active').forEach((tr) => tr.classList.remove('row-active'));
+        setActiveTableRow(null);
+        tipVisible = false;
       }
     };
     hit.addEventListener('mouseleave', hideHoverTip);
@@ -1427,8 +1553,7 @@
     tbody.innerHTML = filtered.map((o) => {
       const d = state.archiveTz === 'local' ? o.dtLocal : o.dtUtc;
       const dateStr = `${pad2(d.getUTCDate())}.${pad2(d.getUTCMonth() + 1)} ${pad2(d.getUTCHours())}:00`;
-      const tCls = o.T === null ? '' : (o.T >= 15 ? 't-hot' : (o.T < 0 ? 't-cold' : 't-mild'));
-      const tHtml = o.T !== null ? `<span class="t-pill ${tCls}">${fmtT(o.T, true)}</span>` : '—';
+      const tHtml = o.T !== null ? `<span class="t-pill" style="${tempSoftBadgeStyle(o.T)}">${fmtT(o.T, true)}</span>` : '—';
 
       const deg = WIND_DEG[o.wdir];
       const arrow = deg !== undefined ? `<span class="wind-arrow" style="transform:rotate(${deg}deg)">↑</span>` : '';
@@ -1790,14 +1915,54 @@
     $('chronChartWrap').onmouseleave = hideCh;
   }
 
+  /* ===================== LIVE MULTI-STATION REFRESH ===================== */
+  async function refreshAllStationsLive(force = false) {
+    const workerUrl = getLiveWorkerUrl();
+    if (!workerUrl || !state.catalog) return 0;
+    const qs = force ? `&force=1&_=${Date.now()}` : '';
+    try {
+      const [r1, r2] = await Promise.all([
+        fetch(`${workerUrl}/live-all?batch=1${qs}`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+        fetch(`${workerUrl}/live-all?batch=2${qs}`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      ]);
+      const merged = {};
+      let latestUpd = null;
+      for (const res of [r1, r2]) {
+        if (res && res.ok && res.stations) {
+          Object.assign(merged, res.stations);
+          if (res.updatedLocal) latestUpd = res.updatedLocal;
+        }
+      }
+      const updatedCount = Object.keys(merged).length;
+      if (!updatedCount) return 0;
+
+      for (const s of state.catalog.stations) {
+        if (merged[s.id]) s.latestObs = merged[s.id];
+      }
+      if (latestUpd) state.catalog.updatedLocal = latestUpd;
+
+      if (state.stationId && merged[state.stationId] && state.index) {
+        state.index.latestObs = merged[state.stationId];
+      }
+      if (state.climate && state.index) renderHeroAndStations();
+      if (state.mapInstance) renderMapMarkers(false);
+      return updatedCount;
+    } catch (_) {
+      return 0;
+    }
+  }
+
   /* ===================== NAVIGATION & ORCHESTRATION ===================== */
   async function selectStation(sid, pushUrl = true) {
+    const seq = ++stationReqSeq;
     state.stationId = sid;
     localStorage.setItem('kg-station', sid);
     await loadStationBase(sid);
+    if (seq !== stationReqSeq) return;
     renderHeroAndStations();
     const key = chooseInitialKey(state.index.months);
     await selectMonthKey(key, pushUrl);
+    if (seq !== stationReqSeq) return;
     if (state.currentTab === 'map') renderMapTab();
     if (state.currentTab === 'climate') renderClimateTab();
     if (state.currentTab === 'chronicle') renderChronicleTab();
@@ -1846,7 +2011,7 @@
     } else if (target === 'chronicle') {
       renderChronicleTab();
     }
-    if (state.catalog && state.climate) renderHeroAndStations();
+    syncStripActive();
   }
 
   function setupEvents() {
@@ -1936,29 +2101,35 @@
           const resp = await fetch('/api/refresh', { method: 'POST' });
           if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         } else if (workerUrl) {
-          // Direct <1s live scrape from pogodaiklimat.ru via Cloudflare Worker!
-          const r = await fetch(`${workerUrl}/live?station=${state.stationId}&month=${mo}&year=${yr}&_=${Date.now()}`, { cache: 'no-store' });
-          if (!r.ok) throw new Error(`Worker HTTP ${r.status}`);
-          const payload = await r.json();
-          if (!payload.ok || !payload.daily) throw new Error(payload.error || 'Worker error');
+          // Parallel: live daily+archive for current station + live snapshot for ALL 41 stations!
+          const [liveRes, allCount] = await Promise.all([
+            fetch(`${workerUrl}/live?station=${state.stationId}&month=${mo}&year=${yr}&_=${Date.now()}`, { cache: 'no-store' })
+              .then(async (r) => {
+                if (!r.ok) throw new Error(`Worker HTTP ${r.status}`);
+                return r.json();
+              }),
+            refreshAllStationsLive(true),
+          ]);
+          if (!liveRes.ok || !liveRes.daily) throw new Error(liveRes.error || 'Worker error');
           const ck = `${state.stationId}/${key}`;
-          state.monthCache[ck] = payload.daily;
-          state.archiveCache[ck] = payload.archive;
-          if (payload.daily.latestObs) {
-            state.index.latestObs = payload.daily.latestObs;
-            state.index.updatedLocal = payload.daily.updatedLocal;
+          state.monthCache[ck] = liveRes.daily;
+          state.archiveCache[ck] = liveRes.archive;
+          if (liveRes.daily.latestObs) {
+            state.index.latestObs = liveRes.daily.latestObs;
+            state.index.updatedLocal = liveRes.daily.updatedLocal;
             const catItem = state.catalog.stations.find((s) => s.id === state.stationId);
-            if (catItem) catItem.latestObs = payload.daily.latestObs;
+            if (catItem) catItem.latestObs = liveRes.daily.latestObs;
           }
           renderHeroAndStations();
           renderMonthControls();
-          renderMonitor(payload.daily);
-          if (state.currentTab === 'archive') renderArchiveTab(payload.archive);
+          renderMonitor(liveRes.daily);
+          if (state.currentTab === 'archive') renderArchiveTab(liveRes.archive);
           if (state.mapInstance) renderMapMarkers(false);
-          const shortNext = (payload.daily.latestObs ? payload.daily.latestObs.local : payload.daily.updatedLocal).replace(/\.\d{4}\s+/, ' ');
+          const shortNext = (liveRes.daily.latestObs ? liveRes.daily.latestObs.local : liveRes.daily.updatedLocal).replace(/\.\d{4}\s+/, ' ');
           btn.classList.remove('spinning');
           if (label) label.textContent = 'Готово ✓';
-          showToast(`Обновлено вживую · сводка ${shortNext}`);
+          const extra = allCount > 1 ? ` · все ${allCount} ст.` : '';
+          showToast(`Обновлено вживую · ${shortNext}${extra}`);
           setTimeout(() => { if (label) label.textContent = 'Обновить'; btn.disabled = false; }, 1400);
           return;
         } else {
@@ -2007,6 +2178,10 @@
       state.catalog = await fetchJson('./data/stations.json');
       const startSid = chooseInitialStation();
       await selectStation(startSid, false);
+      // Silently refresh live temperatures for ALL 41 stations in the background on every page open
+      if (!(location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+        refreshAllStationsLive(false);
+      }
     } catch (err) {
       $('monitorTitle').textContent = 'Не удалось загрузить данные монитора';
       $('monitorSubtitle').textContent = String(err);
