@@ -19,6 +19,7 @@ Usage:
 import argparse
 import calendar
 import json
+import math
 import os
 import re
 import sys
@@ -103,6 +104,343 @@ WIND_RU_SHORT = {
     'Северный': 'С', 'Северо-восточный': 'СВ', 'Восточный': 'В', 'Юго-восточный': 'ЮВ',
     'Южный': 'Ю', 'Юго-западный': 'ЮЗ', 'Западный': 'З', 'Северо-западный': 'СЗ',
 }
+
+DAYS_IN_MONTH = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+
+
+def deg_to_compass(deg):
+    if deg is None:
+        return ''
+    try:
+        d = float(deg) % 360.0
+    except (TypeError, ValueError):
+        return ''
+    dirs = ['С', 'СВ', 'В', 'ЮВ', 'Ю', 'ЮЗ', 'З', 'СЗ']
+    return dirs[int((d + 22.5) // 45) % 8]
+
+
+def calc_dewpoint(t, rh):
+    if t is None or rh is None or rh <= 0 or rh > 100:
+        return None
+    a, b = 17.625, 243.04
+    gamma = math.log(rh / 100.0) + (a * t) / (b + t)
+    return round((b * gamma) / (a - gamma), 1)
+
+
+def classify_aws_region(raw_id, lat, lon):
+    if raw_id in (18, 2):
+        return ('Чуй и Бишкек', 'Чуйская область · АМС meteo.kg')
+    if raw_id in (102, 43, 47, 104, 35, 46):
+        return ('Иссык-Куль', 'Иссык-Кульская область · АМС meteo.kg')
+    if raw_id in (68,):
+        return ('Талас', 'Таласская область · АМС meteo.kg')
+    if raw_id in (109, 106, 111, 132, 26, 28, 45):
+        return ('Нарын', 'Нарынская область · АМС meteo.kg')
+    if raw_id in (142, 130, 19):
+        return ('Джалал-Абад', 'Джалал-Абадская область · АМС meteo.kg')
+    if raw_id in (20, 8, 29, 30, 31, 33):
+        return ('Ош', 'Ошская область · АМС meteo.kg')
+    if raw_id in (12, 138, 9, 24, 23, 25, 22, 32, 21):
+        return ('Баткен', 'Баткенская область · АМС meteo.kg')
+    if lat >= 42.0 and lon >= 76.0:
+        return ('Иссык-Куль', 'Иссык-Кульская область · АМС meteo.kg')
+    if lat >= 42.3 and lon >= 73.2:
+        return ('Чуй и Бишкек', 'Чуйская область · АМС meteo.kg')
+    if lat >= 42.0:
+        return ('Талас', 'Таласская область · АМС meteo.kg')
+    if lon >= 74.2:
+        return ('Нарын', 'Нарынская область · АМС meteo.kg')
+    if lat >= 41.0:
+        return ('Джалал-Абад', 'Джалал-Абадская область · АМС meteo.kg')
+    if lon >= 72.0:
+        return ('Ош', 'Ошская область · АМС meteo.kg')
+    return ('Баткен', 'Баткенская область · АМС meteo.kg')
+
+
+def rebuild_aws_station_files(st_info, all_hist_docs, now_utc):
+    """Build standard monitor months/, archive/, index.json, and live self-accumulating climate.json for one AWS station."""
+    sid = st_info['id']        # e.g. 'aws-106'
+    raw_key = str(st_info['rawId'])
+    now_local = now_utc.astimezone(UTC_OFFSET)
+
+    # Gather all archived rows for this AWS station across all months/years
+    by_ym = {}
+    for ym, hdoc in sorted(all_hist_docs.items()):
+        s_entry = (hdoc.get('stations') or {}).get(raw_key)
+        if not s_entry or not s_entry.get('rows'):
+            continue
+        by_ym[ym] = s_entry['rows']
+
+    if not by_ym:
+        return 0
+
+    sdir = os.path.join(STATIONS_DIR, sid)
+    mdir = os.path.join(sdir, 'months')
+    adir = os.path.join(sdir, 'archive')
+    os.makedirs(mdir, exist_ok=True)
+    os.makedirs(adir, exist_ok=True)
+
+    # Accumulators for self-updating dynamic climate
+    hist_temp = {}     # year -> [12 floats or None]
+    hist_precip = {}   # year -> [12 floats or None]
+    m_daily_mins = {m: [] for m in range(1, 13)}
+    m_daily_maxs = {m: [] for m in range(1, 13)}
+    m_abs_min = {m: (None, '') for m in range(1, 13)}
+    m_abs_max = {m: (None, '') for m in range(1, 13)}
+    md_acc = {}        # 'MM-DD' -> {'mins': [], 'means': [], 'maxs': [], 'recMin': (v,y), 'recMax': (v,y)}
+    total_obs_days = 0
+    first_ym = None
+    last_ym = None
+
+    for ym, raw_rows in sorted(by_ym.items()):
+        try:
+            yr, mo = [int(x) for x in ym.split('-')]
+        except ValueError:
+            continue
+        if first_ym is None:
+            first_ym = ym
+        last_ym = ym
+        last_day = calendar.monthrange(yr, mo)[1]
+        is_current_month = (yr == now_local.year and mo == now_local.month)
+        max_day = min(last_day, now_local.day) if is_current_month else last_day
+
+        # Normalize rows: [dt_local_str, T, rh, wspd, wdeg_or_dir, precip, (optional vis)]
+        parsed_rows = []
+        by_day = {}
+        for r in raw_rows:
+            if not r or len(r) < 2:
+                continue
+            dt_s = r[0]
+            try:
+                dt_loc = datetime.strptime(dt_s[:16], '%Y-%m-%d %H:%M').replace(tzinfo=UTC_OFFSET)
+            except ValueError:
+                continue
+            dt_utc = dt_loc.astimezone(timezone.utc)
+            t_val = r[1]
+            rh = r[2] if len(r) > 2 else None
+            wspd = r[3] if len(r) > 3 else None
+            wraw = r[4] if len(r) > 4 else None
+            wdir = wraw if isinstance(wraw, str) else deg_to_compass(wraw)
+            precip = r[5] if len(r) > 5 else None
+            vis = r[6] if len(r) > 6 else ''
+            td = calc_dewpoint(t_val, rh)
+            item = {
+                'dt_loc': dt_loc, 'dt_utc': dt_utc, 'T': t_val, 'Td': td, 'rh': rh,
+                'wspd': wspd, 'wdir': wdir, 'precip': precip, 'vis': str(vis) if vis not in (None, '') else '',
+            }
+            parsed_rows.append(item)
+            if dt_loc.year == yr and dt_loc.month == mo:
+                by_day.setdefault(dt_loc.day, []).append(item)
+
+        parsed_rows.sort(key=lambda x: x['dt_loc'])
+
+        days = []
+        valid_avgs, valid_mins, valid_maxs = [], [], []
+        total_precip = 0.0
+        for day in range(1, max_day + 1):
+            sub = by_day.get(day, [])
+            ts = [o['T'] for o in sub if o['T'] is not None]
+            ps = [o['precip'] for o in sub if o['precip'] is not None and o['precip'] >= 0]
+            is_partial = is_current_month and day == now_local.day
+
+            if not ts:
+                days.append({'day': day, 'tMin': None, 'tMean': None, 'tMax': None, 'precip': None, 'snow': None, 'obs': 0, 'partial': is_partial})
+                continue
+
+            t_min = round(min(ts), 1)
+            t_mean = round(sum(ts) / len(ts), 1)
+            t_max = round(max(ts), 1)
+            r_sum = round(sum(ps), 1) if ps else 0.0
+            days.append({'day': day, 'tMin': t_min, 'tMean': t_mean, 'tMax': t_max, 'precip': r_sum, 'snow': None, 'obs': len(ts), 'partial': is_partial})
+
+            valid_avgs.append(t_mean)
+            valid_mins.append((t_min, day))
+            valid_maxs.append((t_max, day))
+            total_precip += r_sum
+            total_obs_days += 1
+
+            # Feed self-accumulating climate
+            m_daily_mins[mo].append(t_min)
+            m_daily_maxs[mo].append(t_max)
+            dt_iso = f'{yr}-{mo:02d}-{day:02d}'
+            if m_abs_min[mo][0] is None or t_min < m_abs_min[mo][0]:
+                m_abs_min[mo] = (t_min, dt_iso)
+            if m_abs_max[mo][0] is None or t_max > m_abs_max[mo][0]:
+                m_abs_max[mo] = (t_max, dt_iso)
+
+            md = f'{mo:02d}-{day:02d}'
+            acc = md_acc.setdefault(md, {'mins': [], 'means': [], 'maxs': [], 'recMin': (None, None), 'recMax': (None, None)})
+            acc['mins'].append(t_min)
+            acc['means'].append(t_mean)
+            acc['maxs'].append(t_max)
+            if acc['recMin'][0] is None or t_min < acc['recMin'][0]:
+                acc['recMin'] = (t_min, yr)
+            if acc['recMax'][0] is None or t_max > acc['recMax'][0]:
+                acc['recMax'] = (t_max, yr)
+
+        month_tmean = round(sum(valid_avgs) / len(valid_avgs), 1) if valid_avgs else None
+        month_precip = round(total_precip, 1)
+        if month_tmean is not None:
+            hist_temp.setdefault(yr, [None] * 12)[mo - 1] = month_tmean
+            hist_precip.setdefault(yr, [None] * 12)[mo - 1] = month_precip
+
+        latest_obs = None
+        if parsed_rows:
+            lo = parsed_rows[-1]
+            latest_obs = {
+                'utc': lo['dt_utc'].strftime('%Y-%m-%d %H:%M UTC'),
+                'local': lo['dt_loc'].strftime('%d.%m.%Y %H:%M'),
+                'T': lo['T'], 'wdir': lo['wdir'], 'wspd': lo['wspd'],
+                'cloud': '', 'phen': '', 'Po': None, 'S': None,
+            }
+
+        daily_doc = {
+            'station': sid, 'year': yr, 'month': mo,
+            'updatedUtc': now_utc.strftime('%Y-%m-%dT%H:%M:%SZ'),
+            'updatedLocal': now_local.strftime('%d.%m.%Y %H:%M'),
+            'summary': {
+                'daysCount': len(valid_avgs), 'daysExpected': max_day, 'daysInMonth': last_day,
+                'tMean': month_tmean, 'precip': month_precip,
+                'absMin': {'value': min(valid_mins)[0], 'day': min(valid_mins)[1]} if valid_mins else None,
+                'absMax': {'value': max(valid_maxs)[0], 'day': max(valid_maxs)[1]} if valid_maxs else None,
+                'complete': not is_current_month,
+            },
+            'latestObs': latest_obs,
+            'days': days,
+        }
+        arch_doc = {
+            'station': sid, 'year': yr, 'month': mo,
+            'cols': ['utc', 'wdir', 'wspd', 'vis', 'phen', 'cloud', 'T', 'Td', 'rh', 'Po', 'Tmin', 'Tmax', 'R', 'S'],
+            'rows': [
+                [
+                    o['dt_utc'].strftime('%Y-%m-%dT%H:%MZ'),
+                    o['wdir'], o['wspd'], o['vis'], '', '',
+                    o['T'], o['Td'], o['rh'], None, None, None, o['precip'], None,
+                ]
+                for o in parsed_rows
+            ],
+        }
+        with open(os.path.join(mdir, f'{yr}-{mo:02d}.json'), 'w', encoding='utf-8') as f:
+            json.dump(daily_doc, f, ensure_ascii=False, separators=(',', ':'))
+        with open(os.path.join(adir, f'{yr}-{mo:02d}.json'), 'w', encoding='utf-8') as f:
+            json.dump(arch_doc, f, ensure_ascii=False, separators=(',', ':'))
+
+    # Rebuild standard station index.json
+    rebuild_station_index(sid, now_utc)
+
+    # Build dynamic self-accumulating climate.json
+    tmean_12, tmin_12, tmax_12, precip_12 = [], [], [], []
+    monthly_records = []
+    for m in range(1, 13):
+        ts_m = [(hist_temp[y][m - 1], y) for y in sorted(hist_temp) if hist_temp[y][m - 1] is not None]
+        ps_m = [(hist_precip[y][m - 1], y) for y in sorted(hist_precip) if hist_precip[y][m - 1] is not None]
+        tm_val = round(sum(v for v, _ in ts_m) / len(ts_m), 1) if ts_m else None
+        tn_val = round(sum(m_daily_mins[m]) / len(m_daily_mins[m]), 1) if m_daily_mins[m] else None
+        tx_val = round(sum(m_daily_maxs[m]) / len(m_daily_maxs[m]), 1) if m_daily_maxs[m] else None
+        pr_val = round(sum(v for v, _ in ps_m) / len(ps_m), 1) if ps_m else None
+
+        tmean_12.append(tm_val)
+        tmin_12.append(tn_val)
+        tmax_12.append(tx_val)
+        precip_12.append(pr_val)
+
+        cold_t = min(ts_m) if ts_m else (None, None)
+        warm_t = max(ts_m) if ts_m else (None, None)
+        dry_p = min(ps_m) if ps_m else (None, None)
+        wet_p = max(ps_m) if ps_m else (None, None)
+        monthly_records.append({
+            'month': m,
+            'coldestMonth': {'value': cold_t[0], 'year': cold_t[1]},
+            'warmestMonth': {'value': warm_t[0], 'year': warm_t[1]},
+            'driestMonth': {'value': dry_p[0], 'year': dry_p[1]},
+            'wettestMonth': {'value': wet_p[0], 'year': wet_p[1]},
+            'absMin': {'value': m_abs_min[m][0], 'date': m_abs_min[m][1]},
+            'absMax': {'value': m_abs_max[m][0], 'date': m_abs_max[m][1]},
+            'dailyMaxPrecip': {'value': None, 'date': ''},
+        })
+
+    # Daily empirical reference: observed MM-DD average if present, else observed month mean, else None
+    daily_min, daily_mean, daily_max, daily_records = {}, {}, {}, {}
+    for m in range(1, 13):
+        days_cnt = 29 if m == 2 else DAYS_IN_MONTH[m - 1]
+        for d in range(1, days_cnt + 1):
+            md = f'{m:02d}-{d:02d}'
+            acc = md_acc.get(md)
+            if acc and acc['means']:
+                daily_min[md] = round(sum(acc['mins']) / len(acc['mins']), 1)
+                daily_mean[md] = round(sum(acc['means']) / len(acc['means']), 1)
+                daily_max[md] = round(sum(acc['maxs']) / len(acc['maxs']), 1)
+                daily_records[md] = {
+                    'min': acc['recMin'][0], 'minYear': acc['recMin'][1],
+                    'max': acc['recMax'][0], 'maxYear': acc['recMax'][1],
+                    'n': len(acc['means']),
+                }
+            elif tmean_12[m - 1] is not None:
+                daily_min[md] = tmin_12[m - 1]
+                daily_mean[md] = tmean_12[m - 1]
+                daily_max[md] = tmax_12[m - 1]
+
+    obs_t_months = [v for v in tmean_12 if v is not None]
+    obs_p_months = [v for v in precip_12 if v is not None]
+    annual_t = round(sum(obs_t_months) / len(obs_t_months), 1) if obs_t_months else None
+    annual_p = round(sum(obs_p_months), 1) if obs_p_months else None
+
+    yrs_list = sorted(hist_temp.keys())
+    span_str = f'{yrs_list[0]}–{yrs_list[-1]}' if len(yrs_list) > 1 else (str(yrs_list[0]) if yrs_list else '2026')
+    first_disp = f'{first_ym[5:7]}.{first_ym[:4]}' if first_ym else '12.2026'
+    dyn_label = f'Накопленный климат АМС (с {first_disp} · {total_obs_days} сут.)'
+
+    norm_obj = {
+        'label': dyn_label,
+        'monthly': {
+            'tMin': tmin_12, 'tMean': tmean_12, 'tMax': tmax_12, 'precip': precip_12,
+            'annualTMean': annual_t, 'annualPrecip': annual_p,
+        },
+        'daily': {'tMin': daily_min, 'tMean': daily_mean, 'tMax': daily_max},
+    }
+
+    climate_doc = {
+        'station': {
+            'id': sid,
+            'rawId': st_info['rawId'],
+            'name': st_info['name'],
+            'fullName': st_info['fullName'],
+            'gen': st_info['name'],
+            'prep': st_info['name'],
+            'group': st_info['group'],
+            'region': st_info['region'],
+            'lat': st_info['lat'],
+            'lon': st_info['lon'],
+            'elevation': None,
+            'utcOffset': 6,
+            'founded': None,
+            'isAws': True,
+        },
+        'isAws': True,
+        'isDynamicClimate': True,
+        'accumulatedDays': total_obs_days,
+        'accumulatedMonths': len(obs_t_months),
+        'accumulatedYears': len(yrs_list),
+        'startedYm': first_ym,
+        'hasWmo9120': False,
+        'hasGsodRecords': False,
+        'gsodSpan': None,
+        'historySpanT': span_str,
+        'historySpanP': span_str,
+        'normals': {
+            '1961-1990': norm_obj,
+            '1991-2020': norm_obj,
+        },
+        'dailyRecords': daily_records,
+        'monthlyRecords': monthly_records,
+        'history': {
+            'temp': {str(y): hist_temp[y] for y in yrs_list},
+            'precip': {str(y): hist_precip[y] for y in sorted(hist_precip.keys())},
+        },
+    }
+    with open(os.path.join(sdir, 'climate.json'), 'w', encoding='utf-8') as f:
+        json.dump(climate_doc, f, ensure_ascii=False, separators=(',', ':'))
+    return total_obs_days
 
 
 def clean_aws_name(raw):
@@ -205,17 +543,20 @@ def update_aws_meteo_kg(now_utc):
         rows = s_hist['rows']
         if not rows or rows[-1][0] != dt_raw:
             if not any(r[0] == dt_raw for r in rows[-12:]):
-                rows.append([dt_raw, t_val, round(rh) if rh is not None else None, wspd, wdeg, precip])
+                rows.append([dt_raw, t_val, round(rh) if rh is not None else None, wspd, wdir or deg_to_compass(wdeg), precip, vis])
                 rows.sort(key=lambda r: r[0])
 
         today_prefix = now_local.strftime('%Y-%m-%d')
         today_ts = [r[1] for r in rows if r[0].startswith(today_prefix) and r[1] is not None]
+        grp, reg_label = classify_aws_region(st_id, lat, lon)
 
         stations_out.append({
             'id': f'aws-{st_id}',
             'rawId': st_id,
             'name': short_name,
             'fullName': full_name,
+            'group': grp,
+            'region': reg_label,
             'lat': round(lat, 4),
             'lon': round(lon, 4),
             'local': dt_disp,
@@ -234,6 +575,20 @@ def update_aws_meteo_kg(now_utc):
 
     stations_out.sort(key=lambda x: x['name'])
     os.makedirs(AWS_DIR, exist_ok=True)
+    with open(hist_path, 'w', encoding='utf-8') as f:
+        json.dump(hist_doc, f, ensure_ascii=False, separators=(',', ':'))
+
+    # Load all accumulated AWS history files across months/years and rebuild full station monitor + live climate
+    all_hist_docs = {}
+    for fn in sorted(os.listdir(hist_dir)):
+        if fn.endswith('.json'):
+            try:
+                all_hist_docs[fn[:-5]] = json.load(open(os.path.join(hist_dir, fn), encoding='utf-8'))
+            except Exception:
+                pass
+    for st_info in stations_out:
+        st_info['daysCount'] = rebuild_aws_station_files(st_info, all_hist_docs, now_utc)
+
     cur_doc = {
         'source': 'meteo.kg (ЦСДН Кыргызгидромет)',
         'updatedUtc': now_utc.strftime('%Y-%m-%dT%H:%M:%SZ'),
@@ -243,9 +598,7 @@ def update_aws_meteo_kg(now_utc):
     }
     with open(os.path.join(AWS_DIR, 'current.json'), 'w', encoding='utf-8') as f:
         json.dump(cur_doc, f, ensure_ascii=False, separators=(',', ':'))
-    with open(hist_path, 'w', encoding='utf-8') as f:
-        json.dump(hist_doc, f, ensure_ascii=False, separators=(',', ':'))
-    print(f'AWS meteo.kg updated: {len(stations_out)} active stations (archive {ym_key}).')
+    print(f'AWS meteo.kg updated: {len(stations_out)} active stations (archive {ym_key}, monitor & live climate rebuilt).')
     return cur_doc
 
 HEADERS = {

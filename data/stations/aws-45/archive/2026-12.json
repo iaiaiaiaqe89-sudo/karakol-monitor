@@ -1,0 +1,1 @@
+{"station":"aws-45","year":2026,"month":12,"cols":["utc","wdir","wspd","vis","phen","cloud","T","Td","rh","Po","Tmin","Tmax","R","S"],"rows":[["2026-12-02T11:00Z","ЮВ",4.6,"","","",3.1,-0.7,76,null,null,null,null,null],["2026-12-02T13:00Z","В",1.2,"","","",1.6,-1.3,81,null,null,null,null,null]]}

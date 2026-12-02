@@ -25,7 +25,7 @@
       if (m) m.setAttribute('content', t === 'dark' ? '#0b0f14' : '#f4f6f9');
     })();
   </script>
-  <link rel="stylesheet" href="./styles.css?v=13">
+  <link rel="stylesheet" href="./styles.css?v=14">
 </head>
 <body>
   <!-- Sticky Top App Bar (Single clean navigation level) -->
@@ -86,13 +86,14 @@
           </div>
         </div>
         <div class="masthead-right">
-          <div class="norm-switch" title="Период расчёта климатической нормы">
+          <div class="norm-switch" id="normSwitchBox" title="Период расчёта климатической нормы">
             <span class="norm-label">Норма</span>
             <div class="seg" id="normSeg" role="group" aria-label="Базовый период нормы">
               <button type="button" class="seg-btn" data-norm="1961-1990">61–90</button>
               <button type="button" class="seg-btn active" data-norm="1991-2020">91–20</button>
             </div>
           </div>
+          <div id="awsAccumPill" class="meta-pill aws-accum-pill" hidden></div>
         </div>
       </section>
 
@@ -368,13 +369,20 @@
     <div class="modal-sheet">
       <div class="modal-head">
         <div>
-          <h2 id="stationModalTitle" class="section-title">Выбор метеостанции ВМО</h2>
-          <div id="stationModalSub" class="card-sub">41 станция · Иссык-Куль, Чуй, Талас, Жамбыл и Алматы</div>
+          <h2 id="stationModalTitle" class="section-title">Выбор метеостанции</h2>
+          <div id="stationModalSub" class="card-sub">41 станция ВМО и 34 АМС Кыргызгидромета (meteo.kg)</div>
         </div>
         <button type="button" id="stationModalClose" class="btn-close" aria-label="Закрыть">✕</button>
       </div>
       <div class="modal-search-bar">
-        <input type="search" id="stationSearchInput" class="modal-search" placeholder="Поиск города, станции или кода ВМО…" autocomplete="off">
+        <div class="modal-search-row">
+          <input type="search" id="stationSearchInput" class="modal-search" placeholder="Поиск города, станции, АМС или кода ВМО…" autocomplete="off">
+          <div class="seg modal-filter-seg" id="modalFilterSeg" role="group" aria-label="Тип станций">
+            <button type="button" class="mflt-btn active" data-mflt="all">Все</button>
+            <button type="button" class="mflt-btn" data-mflt="wmo">ВМО</button>
+            <button type="button" class="mflt-btn" data-mflt="aws">АМС</button>
+          </div>
+        </div>
       </div>
       <div id="stationModalBody" class="modal-body"></div>
     </div>
@@ -390,6 +398,6 @@
   <div id="toast" class="toast" hidden role="status" aria-live="polite"></div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-  <script src="./app.js?v=20"></script>
+  <script src="./app.js?v=21"></script>
 </body>
 </html>
