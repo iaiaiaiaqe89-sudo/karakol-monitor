@@ -146,14 +146,32 @@
     if (!$('tab-chronicle').hidden) renderChronicleTab();
   }
 
-  const RAW_GITHUB_BASE = 'https://raw.githubusercontent.com/iaiaiaiaqe89-sudo/karakol-monitor/main/';
+  const GH_REPO = 'iaiaiaiaqe89-sudo/karakol-monitor';
+  let latestGitRef = 'main';
+
+  async function resolveLatestCommitSha() {
+    try {
+      const r = await fetch(`https://api.github.com/repos/${GH_REPO}/commits/main?_=${Date.now()}`, {
+        headers: { Accept: 'application/vnd.github.sha' },
+        cache: 'no-store',
+      });
+      if (r.ok) {
+        const sha = (await r.text()).trim();
+        if (/^[0-9a-f]{40}$/i.test(sha)) {
+          latestGitRef = sha;
+          return sha;
+        }
+      }
+    } catch (_) { /* ignore */ }
+    return latestGitRef;
+  }
 
   async function fetchJson(url, preferRemote = false) {
     const sep = url.includes('?') ? '&' : '?';
     if (preferRemote && !(location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
       const cleanRel = url.replace(/^\.\//, '');
       try {
-        const r = await fetch(`${RAW_GITHUB_BASE}${cleanRel}?_=${Date.now()}`, { cache: 'no-store' });
+        const r = await fetch(`https://raw.githubusercontent.com/${GH_REPO}/${latestGitRef}/${cleanRel}`, { cache: 'no-store' });
         if (r.ok) return r.json();
       } catch (_) { /* fall back to Pages origin */ }
     }
@@ -1681,6 +1699,8 @@
         if (isLocal) {
           const resp = await fetch('/api/refresh', { method: 'POST' });
           if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        } else {
+          await resolveLatestCommitSha();
         }
         const prevLocal = state.index && state.index.latestObs ? state.index.latestObs.local : '';
         state.indexCache = {};

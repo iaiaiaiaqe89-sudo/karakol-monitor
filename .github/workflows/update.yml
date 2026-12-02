@@ -2,8 +2,8 @@ name: Update Karakol Weather Monitor
 
 on:
   schedule:
-    # Runs every 3 hours (25 min after each synoptic term: 00, 03, 06, 09, 12, 15, 18, 21 UTC)
-    - cron: '25 */3 * * *'
+    # Off-peak minute (:17) every 3 hours (GitHub drops/delays crons on :00/:30 peaks)
+    - cron: '17 */3 * * *'
   workflow_dispatch:
 
 permissions:
