@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-Builds data/stations/<id>/climate.json for all 13 Issyk-Kul & Chuy stations from:
+Builds data/stations/<id>/climate.json for all 41 Issyk-Kul, Chuy, Talas, Jambyl & Almaty stations from:
   - pogodaiklimat.ru/history/<id>.htm & <id>_2.htm (official monthly T & P chronicles)
-  - NOAA NCEI WMO 1991-2020 Climatological Standard Normals (Kyrgyzstan CSVs)
+  - NOAA NCEI WMO 1991-2020 Climatological Standard Normals (Kyrgyzstan & Kazakhstan CSVs)
   - NOAA GSOD daily station observations (diurnal Tmin/Tmax offsets & daily records)
   - NOAA GHCN-Daily KG000036948 (Karakol 1881-1991 daily precipitation records)
 """
@@ -22,21 +22,52 @@ OUT_BASE = os.path.join(ROOT, 'data', 'stations')
 DAYS_IN_MONTH = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
 
 STATIONS_META = [
-    # Issyk-Kul Region
-    {'id': '36948', 'name': 'Каракол', 'gen': 'Каракола', 'prep': 'Караколе', 'group': 'Иссык-Куль', 'region': 'Иссык-Кульская область', 'lat': 42.50, 'lon': 78.40, 'elevation': 1718, 'founded': 1881, 'fallbackDiurnal': '36948', 'warmingProxy': '36934'},
-    {'id': '36934', 'name': 'Чолпон-Ата', 'gen': 'Чолпон-Аты', 'prep': 'Чолпон-Ате', 'group': 'Иссык-Куль', 'region': 'Иссык-Кульская область', 'lat': 42.64, 'lon': 77.07, 'elevation': 1613, 'founded': 1929, 'fallbackDiurnal': '36934', 'warmingProxy': '36934'},
-    {'id': '36927', 'name': 'Балыкчы', 'gen': 'Балыкчы', 'prep': 'Балыкчы', 'group': 'Иссык-Куль', 'region': 'Иссык-Кульская область', 'lat': 42.46, 'lon': 76.18, 'elevation': 1660, 'founded': 1931, 'fallbackDiurnal': '36927', 'warmingProxy': '36934'},
-    {'id': '36944', 'name': 'Кызыл-Суу', 'gen': 'Кызыл-Суу', 'prep': 'Кызыл-Суу', 'group': 'Иссык-Куль', 'region': 'Иссык-Кульская область', 'lat': 42.35, 'lon': 78.02, 'elevation': 1767, 'founded': 1950, 'fallbackDiurnal': '36944', 'warmingProxy': '36934'},
-    # Bishkek & Chuy Region
-    {'id': '38353', 'name': 'Бишкек', 'gen': 'Бишкека', 'prep': 'Бишкеке', 'group': 'Бишкек и Чуй', 'region': 'г. Бишкек', 'lat': 42.85, 'lon': 74.53, 'elevation': 756, 'founded': 1896, 'fallbackDiurnal': '38353', 'warmingProxy': '38353'},
-    {'id': '36911', 'name': 'Токмок', 'gen': 'Токмока', 'prep': 'Токмоке', 'group': 'Бишкек и Чуй', 'region': 'Чуйская область', 'lat': 42.83, 'lon': 75.28, 'elevation': 817, 'founded': 1959, 'fallbackDiurnal': '36911', 'warmingProxy': '38353'},
-    {'id': '38355', 'name': 'Байтик', 'gen': 'Байтика', 'prep': 'Байтике', 'group': 'Бишкек и Чуй', 'region': 'Чуйская область', 'lat': 42.67, 'lon': 74.57, 'elevation': 1579, 'founded': 1914, 'fallbackDiurnal': '36948', 'warmingProxy': '38353'},
-    {'id': '38224', 'name': 'Кара-Балта', 'gen': 'Кара-Балты', 'prep': 'Кара-Балте', 'group': 'Бишкек и Чуй', 'region': 'Чуйская область', 'lat': 42.82, 'lon': 73.85, 'elevation': 780, 'founded': 1970, 'fallbackDiurnal': '38353', 'warmingProxy': '38353'},
-    {'id': '38228', 'name': 'Жаны-Жер', 'gen': 'Жаны-Жера', 'prep': 'Жаны-Жере', 'group': 'Бишкек и Чуй', 'region': 'Чуйская область', 'lat': 43.13, 'lon': 74.40, 'elevation': 602, 'founded': 1959, 'fallbackDiurnal': '38353', 'warmingProxy': '38353'},
-    {'id': '36914', 'name': 'Иссык-Ата', 'gen': 'Иссык-Аты', 'prep': 'Иссык-Ате', 'group': 'Бишкек и Чуй', 'region': 'Чуйская область', 'lat': 42.60, 'lon': 74.90, 'elevation': 1775, 'founded': 1959, 'fallbackDiurnal': '36948', 'warmingProxy': '38353'},
-    {'id': '38486', 'name': 'Ала-Арча', 'gen': 'Ала-Арчи', 'prep': 'Ала-Арче', 'group': 'Бишкек и Чуй', 'region': 'Чуйская область (Альплагерь)', 'lat': 42.57, 'lon': 74.48, 'elevation': 2145, 'founded': 1926, 'fallbackDiurnal': '38358', 'warmingProxy': '38353'},
-    {'id': '38358', 'name': 'Суусамыр', 'gen': 'Суусамыра', 'prep': 'Суусамыре', 'group': 'Бишкек и Чуй', 'region': 'Чуйская область', 'lat': 42.18, 'lon': 73.95, 'elevation': 2092, 'founded': 1935, 'fallbackDiurnal': '38358', 'warmingProxy': '38353'},
-    {'id': '38359', 'name': 'Тоо-Ашуу', 'gen': 'Тоо-Ашуу', 'prep': 'Тоо-Ашуу', 'group': 'Бишкек и Чуй', 'region': 'Чуйская область (перевал)', 'lat': 42.36, 'lon': 73.81, 'elevation': 3225, 'founded': 1953, 'fallbackDiurnal': '38358', 'warmingProxy': '38353'},
+    # Issyk-Kul Region (KG, UTC+6)
+    {'id': '36948', 'name': 'Каракол', 'gen': 'Каракола', 'prep': 'Караколе', 'group': 'Иссык-Куль', 'region': 'Иссык-Кульская область', 'lat': 42.50, 'lon': 78.40, 'elevation': 1718, 'utcOffset': 6, 'founded': 1881, 'fallbackDiurnal': '36948', 'warmingProxy': '36934'},
+    {'id': '36934', 'name': 'Чолпон-Ата', 'gen': 'Чолпон-Аты', 'prep': 'Чолпон-Ате', 'group': 'Иссык-Куль', 'region': 'Иссык-Кульская область', 'lat': 42.64, 'lon': 77.07, 'elevation': 1613, 'utcOffset': 6, 'founded': 1929, 'fallbackDiurnal': '36934', 'warmingProxy': '36934'},
+    {'id': '36927', 'name': 'Балыкчы', 'gen': 'Балыкчы', 'prep': 'Балыкчы', 'group': 'Иссык-Куль', 'region': 'Иссык-Кульская область', 'lat': 42.46, 'lon': 76.18, 'elevation': 1660, 'utcOffset': 6, 'founded': 1931, 'fallbackDiurnal': '36927', 'warmingProxy': '36934'},
+    {'id': '36944', 'name': 'Кызыл-Суу', 'gen': 'Кызыл-Суу', 'prep': 'Кызыл-Суу', 'group': 'Иссык-Куль', 'region': 'Иссык-Кульская область', 'lat': 42.35, 'lon': 78.02, 'elevation': 1767, 'utcOffset': 6, 'founded': 1950, 'fallbackDiurnal': '36944', 'warmingProxy': '36934'},
+    {'id': '38356', 'name': 'Тамчы', 'gen': 'Тамчы', 'prep': 'Тамчы', 'group': 'Иссык-Куль', 'region': 'Иссык-Кульская область (аэропорт)', 'lat': 42.58, 'lon': 76.70, 'elevation': 1654, 'utcOffset': 6, 'founded': 2022, 'fallbackDiurnal': '36934', 'warmingProxy': '36934', 'shortRef': '36934'},
+    {'id': '36954', 'name': 'Чон-Ашуу', 'gen': 'Чон-Ашуу', 'prep': 'Чон-Ашуу', 'group': 'Иссык-Куль', 'region': 'Иссык-Кульская область (перевал)', 'lat': 42.42, 'lon': 78.95, 'elevation': 2800, 'utcOffset': 6, 'founded': 2024, 'fallbackDiurnal': '36982', 'warmingProxy': '36934', 'heightInterp': ('36948', '36982', 0.564)},
+    {'id': '36982', 'name': 'Тянь-Шань', 'gen': 'Тянь-Шаня', 'prep': 'Тянь-Шане', 'group': 'Иссык-Куль', 'region': 'Иссык-Кульская область (высокогорье)', 'lat': 41.88, 'lon': 78.23, 'elevation': 3635, 'utcOffset': 6, 'founded': 1929, 'fallbackDiurnal': '36982', 'warmingProxy': '36934'},
+    # Bishkek & Chuy Region (KG, UTC+6)
+    {'id': '38353', 'name': 'Бишкек', 'gen': 'Бишкека', 'prep': 'Бишкеке', 'group': 'Бишкек и Чуй', 'region': 'г. Бишкек', 'lat': 42.85, 'lon': 74.53, 'elevation': 756, 'utcOffset': 6, 'founded': 1896, 'fallbackDiurnal': '38353', 'warmingProxy': '38353'},
+    {'id': '36911', 'name': 'Токмок', 'gen': 'Токмока', 'prep': 'Токмоке', 'group': 'Бишкек и Чуй', 'region': 'Чуйская область', 'lat': 42.83, 'lon': 75.28, 'elevation': 817, 'utcOffset': 6, 'founded': 1959, 'fallbackDiurnal': '36911', 'warmingProxy': '38353'},
+    {'id': '38355', 'name': 'Байтик', 'gen': 'Байтика', 'prep': 'Байтике', 'group': 'Бишкек и Чуй', 'region': 'Чуйская область', 'lat': 42.67, 'lon': 74.57, 'elevation': 1579, 'utcOffset': 6, 'founded': 1914, 'fallbackDiurnal': '36948', 'warmingProxy': '38353'},
+    {'id': '38224', 'name': 'Кара-Балта', 'gen': 'Кара-Балты', 'prep': 'Кара-Балте', 'group': 'Бишкек и Чуй', 'region': 'Чуйская область', 'lat': 42.82, 'lon': 73.85, 'elevation': 780, 'utcOffset': 6, 'founded': 1970, 'fallbackDiurnal': '38353', 'warmingProxy': '38353'},
+    {'id': '38228', 'name': 'Жаны-Жер', 'gen': 'Жаны-Жера', 'prep': 'Жаны-Жере', 'group': 'Бишкек и Чуй', 'region': 'Чуйская область', 'lat': 43.13, 'lon': 74.40, 'elevation': 602, 'utcOffset': 6, 'founded': 1959, 'fallbackDiurnal': '38353', 'warmingProxy': '38353'},
+    {'id': '36914', 'name': 'Иссык-Ата', 'gen': 'Иссык-Аты', 'prep': 'Иссык-Ате', 'group': 'Бишкек и Чуй', 'region': 'Чуйская область', 'lat': 42.60, 'lon': 74.90, 'elevation': 1775, 'utcOffset': 6, 'founded': 1959, 'fallbackDiurnal': '36948', 'warmingProxy': '38353'},
+    {'id': '38486', 'name': 'Ала-Арча', 'gen': 'Ала-Арчи', 'prep': 'Ала-Арче', 'group': 'Бишкек и Чуй', 'region': 'Чуйская область (Альплагерь)', 'lat': 42.57, 'lon': 74.48, 'elevation': 2145, 'utcOffset': 6, 'founded': 1926, 'fallbackDiurnal': '38358', 'warmingProxy': '38353'},
+    {'id': '38358', 'name': 'Суусамыр', 'gen': 'Суусамыра', 'prep': 'Суусамыре', 'group': 'Бишкек и Чуй', 'region': 'Чуйская область', 'lat': 42.18, 'lon': 73.95, 'elevation': 2092, 'utcOffset': 6, 'founded': 1935, 'fallbackDiurnal': '38358', 'warmingProxy': '38353'},
+    {'id': '38359', 'name': 'Тоо-Ашуу', 'gen': 'Тоо-Ашуу', 'prep': 'Тоо-Ашуу', 'group': 'Бишкек и Чуй', 'region': 'Чуйская область (перевал)', 'lat': 42.36, 'lon': 73.81, 'elevation': 3225, 'utcOffset': 6, 'founded': 1953, 'fallbackDiurnal': '38358', 'warmingProxy': '38353'},
+    # Talas Region (KG, UTC+6)
+    {'id': '38345', 'name': 'Талас', 'gen': 'Таласа', 'prep': 'Таласе', 'group': 'Талас', 'region': 'Таласская область', 'lat': 42.52, 'lon': 72.22, 'elevation': 1217, 'utcOffset': 6, 'founded': 1930, 'fallbackDiurnal': '38345', 'warmingProxy': '38353'},
+    {'id': '38342', 'name': 'Кызыл-Адыр', 'gen': 'Кызыл-Адыра', 'prep': 'Кызыл-Адыре', 'group': 'Талас', 'region': 'Таласская область', 'lat': 42.62, 'lon': 71.60, 'elevation': 922, 'utcOffset': 6, 'founded': 1961, 'fallbackDiurnal': '38345', 'warmingProxy': '38353'},
+    # South Jambyl Region (KZ, UTC+5)
+    {'id': '38341', 'name': 'Тараз', 'gen': 'Тараза', 'prep': 'Таразе', 'group': 'Жамбыл (юг)', 'region': 'Жамбылская область, Казахстан', 'lat': 42.87, 'lon': 71.30, 'elevation': 651, 'utcOffset': 5, 'founded': 1870, 'fallbackDiurnal': '38341', 'warmingProxy': '38341'},
+    {'id': '38229', 'name': 'Кордай', 'gen': 'Кордая', 'prep': 'Кордае', 'group': 'Жамбыл (юг)', 'region': 'Жамбылская область, Казахстан', 'lat': 43.32, 'lon': 74.93, 'elevation': 1140, 'utcOffset': 5, 'founded': 1940, 'fallbackDiurnal': '38353', 'warmingProxy': '38353'},
+    {'id': '38344', 'name': 'Мерке', 'gen': 'Мерке', 'prep': 'Мерке', 'group': 'Жамбыл (юг)', 'region': 'Жамбылская область, Казахстан', 'lat': 42.88, 'lon': 73.17, 'elevation': 690, 'utcOffset': 5, 'founded': 1910, 'fallbackDiurnal': '38341', 'warmingProxy': '38341'},
+    {'id': '38343', 'name': 'Кулан', 'gen': 'Кулана', 'prep': 'Кулане', 'group': 'Жамбыл (юг)', 'region': 'Жамбылская область, Казахстан', 'lat': 42.92, 'lon': 72.73, 'elevation': 700, 'utcOffset': 5, 'founded': 1933, 'fallbackDiurnal': '38341', 'warmingProxy': '38341'},
+    {'id': '38218', 'name': 'Акыртобе', 'gen': 'Акыртобе', 'prep': 'Акыртобе', 'group': 'Жамбыл (юг)', 'region': 'Жамбылская область, Казахстан', 'lat': 42.99, 'lon': 72.10, 'elevation': 625, 'utcOffset': 5, 'founded': 1932, 'fallbackDiurnal': '38341', 'warmingProxy': '38341'},
+    {'id': '38222', 'name': 'Толе Би (Шу)', 'gen': 'Толе Би', 'prep': 'Толе Би', 'group': 'Жамбыл (юг)', 'region': 'Жамбылская область, Казахстан', 'lat': 43.70, 'lon': 73.75, 'elevation': 455, 'utcOffset': 5, 'founded': 1950, 'fallbackDiurnal': '38341', 'warmingProxy': '38341'},
+    # Almaty & Almaty Region (KZ, UTC+5)
+    {'id': '36870', 'name': 'Алматы', 'gen': 'Алматы', 'prep': 'Алматы', 'group': 'Алматы и область', 'region': 'г. Алматы, Казахстан', 'lat': 43.24, 'lon': 76.93, 'elevation': 847, 'utcOffset': 5, 'founded': 1879, 'fallbackDiurnal': '36870', 'warmingProxy': '36870'},
+    {'id': '36875', 'name': 'Каменское плато', 'gen': 'Каменского плато', 'prep': 'Каменском плато', 'group': 'Алматы и область', 'region': 'г. Алматы, Казахстан', 'lat': 43.18, 'lon': 76.97, 'elevation': 1316, 'utcOffset': 5, 'founded': 2016, 'fallbackDiurnal': '36870', 'warmingProxy': '36870'},
+    {'id': '36869', 'name': 'Медеу', 'gen': 'Медеу', 'prep': 'Медеу', 'group': 'Алматы и область', 'region': 'г. Алматы (Заилийский Алатау)', 'lat': 43.17, 'lon': 77.04, 'elevation': 1472, 'utcOffset': 5, 'founded': 1931, 'fallbackDiurnal': '36870', 'warmingProxy': '36870'},
+    {'id': '36873', 'name': 'Шымбулак', 'gen': 'Шымбулака', 'prep': 'Шымбулаке', 'group': 'Алматы и область', 'region': 'г. Алматы (Заилийский Алатау)', 'lat': 43.13, 'lon': 77.08, 'elevation': 2193, 'utcOffset': 5, 'founded': 1936, 'fallbackDiurnal': '36953', 'warmingProxy': '36870'},
+    {'id': '36879', 'name': 'БАО', 'gen': 'Большого Алматинского озера', 'prep': 'БАО', 'group': 'Алматы и область', 'region': 'г. Алматы (Заилийский Алатау)', 'lat': 43.06, 'lon': 76.98, 'elevation': 2501, 'utcOffset': 5, 'founded': 1932, 'fallbackDiurnal': '36953', 'warmingProxy': '36870'},
+    {'id': '36889', 'name': 'Мынжылкы', 'gen': 'Мынжылкы', 'prep': 'Мынжылкы', 'group': 'Алматы и область', 'region': 'г. Алматы (высокогорье)', 'lat': 43.02, 'lon': 77.04, 'elevation': 3017, 'utcOffset': 5, 'founded': 1936, 'fallbackDiurnal': '36982', 'warmingProxy': '36870'},
+    {'id': '36885', 'name': 'Есик', 'gen': 'Есика', 'prep': 'Есике', 'group': 'Алматы и область', 'region': 'Алматинская область, Казахстан', 'lat': 43.37, 'lon': 77.43, 'elevation': 944, 'utcOffset': 5, 'founded': 1938, 'fallbackDiurnal': '36870', 'warmingProxy': '36870'},
+    {'id': '36838', 'name': 'Конаев', 'gen': 'Конаева', 'prep': 'Конаеве', 'group': 'Алматы и область', 'region': 'Алматинская область (Капшагай)', 'lat': 43.85, 'lon': 77.02, 'elevation': 553, 'utcOffset': 5, 'founded': 2023, 'fallbackDiurnal': '36821', 'warmingProxy': '36870', 'shortRef': '36870', 'precipRef': '36821'},
+    {'id': '36877', 'name': 'Узынагаш', 'gen': 'Узынагаша', 'prep': 'Узынагаше', 'group': 'Алматы и область', 'region': 'Алматинская область, Казахстан', 'lat': 43.37, 'lon': 76.32, 'elevation': 813, 'utcOffset': 5, 'founded': 1963, 'fallbackDiurnal': '36870', 'warmingProxy': '36870'},
+    {'id': '36874', 'name': 'Мынбаево', 'gen': 'Мынбаево', 'prep': 'Мынбаево', 'group': 'Алматы и область', 'region': 'Алматинская область, Казахстан', 'lat': 43.50, 'lon': 76.27, 'elevation': 642, 'utcOffset': 5, 'founded': 1961, 'fallbackDiurnal': '36870', 'warmingProxy': '36870'},
+    {'id': '36894', 'name': 'Шелек', 'gen': 'Шелека', 'prep': 'Шелеке', 'group': 'Алматы и область', 'region': 'Алматинская область, Казахстан', 'lat': 43.60, 'lon': 78.27, 'elevation': 606, 'utcOffset': 5, 'founded': 1933, 'fallbackDiurnal': '36870', 'warmingProxy': '36870'},
+    {'id': '36899', 'name': 'Жаланаш', 'gen': 'Жаланаша', 'prep': 'Жаланаше', 'group': 'Алматы и область', 'region': 'Алматинская область, Казахстан', 'lat': 43.05, 'lon': 78.65, 'elevation': 1698, 'utcOffset': 5, 'founded': 1959, 'fallbackDiurnal': '36953', 'warmingProxy': '36870'},
+    {'id': '36907', 'name': 'Кеген', 'gen': 'Кегена', 'prep': 'Кегене', 'group': 'Алматы и область', 'region': 'Алматинская область, Казахстан', 'lat': 43.02, 'lon': 79.22, 'elevation': 1844, 'utcOffset': 5, 'founded': 1930, 'fallbackDiurnal': '36953', 'warmingProxy': '36870'},
+    {'id': '36953', 'name': 'Нарынкол', 'gen': 'Нарынкола', 'prep': 'Нарынколе', 'group': 'Алматы и область', 'region': 'Алматинская область, Казахстан', 'lat': 42.73, 'lon': 80.19, 'elevation': 1806, 'utcOffset': 5, 'founded': 1947, 'fallbackDiurnal': '36953', 'warmingProxy': '36870'},
+    {'id': '36905', 'name': 'Кыргызсай', 'gen': 'Кыргызсая', 'prep': 'Кыргызсае', 'group': 'Алматы и область', 'region': 'Алматинская область, Казахстан', 'lat': 43.33, 'lon': 79.47, 'elevation': 1272, 'utcOffset': 5, 'founded': 1934, 'fallbackDiurnal': '36905', 'warmingProxy': '36870'},
+    {'id': '36821', 'name': 'Баканас', 'gen': 'Баканаса', 'prep': 'Баканасе', 'group': 'Алматы и область', 'region': 'Алматинская область, Казахстан', 'lat': 44.81, 'lon': 76.25, 'elevation': 396, 'utcOffset': 5, 'founded': 1936, 'fallbackDiurnal': '36821', 'warmingProxy': '36870'},
+    {'id': '36819', 'name': 'Айдарлы', 'gen': 'Айдарлы', 'prep': 'Айдарлы', 'group': 'Алматы и область', 'region': 'Алматинская область, Казахстан', 'lat': 44.19, 'lon': 75.83, 'elevation': 498, 'utcOffset': 5, 'founded': 1948, 'fallbackDiurnal': '36821', 'warmingProxy': '36870'},
 ]
 
 
@@ -76,9 +107,9 @@ def parse_history_table(path, precip=False):
             vals_m = sorted(out[y][m] for y in out if out[y][m] is not None)
             if len(vals_m) >= 10:
                 p90 = vals_m[int(len(vals_m) * 0.90)]
-                cap = max(160.0, p90 * 3.0)
+                cap = max(220.0, p90 * 3.0)
                 for y in out:
-                    if out[y][m] is not None and (out[y][m] > cap or out[y][m] > 260.0):
+                    if out[y][m] is not None and (out[y][m] > cap or out[y][m] > 380.0):
                         out[y][m] = None
     return out
 
@@ -86,14 +117,33 @@ def parse_history_table(path, precip=False):
 def parse_wmo_csv(path):
     if not os.path.exists(path):
         return None
+    out = {}
     for line in open(path, encoding='utf-8', errors='replace'):
         parts = [p.strip() for p in line.split(',')]
-        if len(parts) >= 17 and parts[2] == 'Mean' and parts[3] == '1':
+        if len(parts) < 16:
+            continue
+        code, calc_name = parts[1], parts[2]
+        if code == '5' and calc_name == 'Mean':
             try:
-                return [round(float(parts[4 + m]), 1) for m in range(12)]
+                out['tMean'] = [round(float(parts[4 + m]), 1) for m in range(12)]
             except ValueError:
-                return None
-    return None
+                pass
+        elif code == '3' and calc_name == 'Mean':
+            try:
+                out['tMax'] = [round(float(parts[4 + m]), 1) for m in range(12)]
+            except ValueError:
+                pass
+        elif code == '4' and calc_name == 'Mean':
+            try:
+                out['tMin'] = [round(float(parts[4 + m]), 1) for m in range(12)]
+            except ValueError:
+                pass
+        elif code == '1' and calc_name == 'Sum':
+            try:
+                out['precip'] = [round(float(parts[4 + m])) for m in range(12)]
+            except ValueError:
+                pass
+    return out if out else None
 
 
 def interpolate_daily_normals(monthly_12):
@@ -223,18 +273,40 @@ def compute_period_mean(hist, y1, y2, fallback_all=True):
 def main():
     # Preload GSOD stations & reference histories
     gsod_cache = {}
-    for sid in ('36948', '38353', '36934', '36911', '36927', '36944', '38358'):
+    for sid in (
+        '36948', '38353', '36934', '36911', '36927', '36944', '38358',
+        '36870', '38341', '38345', '36982', '36953', '36821', '36905',
+    ):
         gsod_cache[sid] = load_gsod_station(sid)
         if gsod_cache[sid]:
             print(f"GSOD {sid}: {gsod_cache[sid]['total_days']} days ({gsod_cache[sid]['years_span']})")
 
-    # Warming deltas from Cholpon-Ata (Issyk-Kul) and Bishkek (Chuy)
+    # Warming deltas & reference histories for Issyk-Kul, Chuy, Jambyl, Almaty
+    proxy_names = {
+        '36934': 'Чолпон-Ата 36934',
+        '38353': 'Бишкек 38353',
+        '38341': 'Тараз 38341',
+        '36870': 'Алматы 36870',
+    }
     proxy_deltas = {}
-    for pid in ('36934', '38353'):
+    ref_hists_t = {}
+    ref_hists_p = {}
+    ref_t9120 = {}
+    for pid in ('36934', '38353', '38341', '36870', '36948', '36982', '36821'):
         ht = parse_history_table(os.path.join(KG_DIR, f'hist_t_{pid}.html'), precip=False)
+        hp = parse_history_table(os.path.join(KG_DIR, f'hist_p_{pid}.html'), precip=True)
+        ref_hists_t[pid] = ht
+        ref_hists_p[pid] = hp
         m61, _ = compute_period_mean(ht, 1961, 1990, fallback_all=False)
         m91, _ = compute_period_mean(ht, 1991, 2020, fallback_all=False)
-        proxy_deltas[pid] = [round(b - a, 2) for a, b in zip(m61, m91)]
+        wmo_p = parse_wmo_csv(os.path.join(KG_DIR, f'wmo_{pid}.csv'))
+        ref_t9120[pid] = wmo_p['tMean'] if (wmo_p and 'tMean' in wmo_p) else m91
+        if all(v is not None for v in m61) and all(v is not None for v in m91):
+            proxy_deltas[pid] = [round(b - a, 2) for a, b in zip(m61, m91)]
+    # Fill Karakol 36948 1991-2020 estimate for height interpolation
+    if any(v is None for v in ref_t9120['36948']):
+        k61, _ = compute_period_mean(ref_hists_t['36948'], 1961, 1990, fallback_all=True)
+        ref_t9120['36948'] = [round(k61[m] + proxy_deltas['36934'][m], 1) for m in range(12)]
 
     # GHCN-Daily daily precip max for Karakol (36948)
     ghcn_max_karakol = defaultdict(lambda: (0.0, ''))
@@ -253,7 +325,8 @@ def main():
         sid = st['id']
         hist_t = parse_history_table(os.path.join(KG_DIR, f'hist_t_{sid}.html'), precip=False)
         hist_p = parse_history_table(os.path.join(KG_DIR, f'hist_p_{sid}.html'), precip=True)
-        wmo_t9120 = parse_wmo_csv(os.path.join(KG_DIR, f'wmo_{sid}.csv'))
+        wmo_data = parse_wmo_csv(os.path.join(KG_DIR, f'wmo_{sid}.csv')) or {}
+        wmo_t9120 = wmo_data.get('tMean')
 
         # 1. Monthly Tmean 1961-1990 & 1991-2020
         t61_raw, n61 = compute_period_mean(hist_t, 1961, 1990, fallback_all=False)
@@ -266,11 +339,23 @@ def main():
         elif n91 >= 15 and all(v is not None for v in t91_hist):
             t9120 = t91_hist
             label_9120 = f'1991–2020 (летопись ст. {sid})'
+        elif st.get('heightInterp'):
+            low_id, high_id, w = st['heightInterp']
+            t9120 = [round(ref_t9120[low_id][m] * (1 - w) + ref_t9120[high_id][m] * w, 1) for m in range(12)]
+            label_9120 = '1991–2020* (высотная оценка Каракол–Тянь-Шань)'
+        elif st.get('shortRef') and hist_t:
+            ref_id = st['shortRef']
+            ref_ht = ref_hists_t[ref_id]
+            t9120 = []
+            for m in range(12):
+                diffs = [hist_t[y][m] - ref_ht[y][m] for y in hist_t if y in ref_ht and hist_t[y][m] is not None and ref_ht[y][m] is not None]
+                avg_diff = sum(diffs) / len(diffs) if diffs else 0.0
+                t9120.append(round(ref_t9120[ref_id][m] + avg_diff, 1))
+            label_9120 = f'1991–2020* (приведение к {proxy_names[ref_id]})'
         else:
             base61, _ = compute_period_mean(hist_t, 1961, 1990, fallback_all=True)
             t9120 = [round(base61[m] + delta[m], 1) for m in range(12)]
-            proxy_name = 'Чолпон-Ата 36934' if st['warmingProxy'] == '36934' else 'Бишкек 38353'
-            label_9120 = f'1991–2020* (оценка по тренду {proxy_name})'
+            label_9120 = f'1991–2020* (оценка по тренду {proxy_names[st["warmingProxy"]]})'
 
         if n61 >= 15 and all(v is not None for v in t61_raw):
             t6190 = t61_raw
@@ -279,24 +364,45 @@ def main():
             t6190 = [round(t9120[m] - delta[m], 1) for m in range(12)]
             label_6190 = '1961–1990* (расчёт от нормы ВМО)'
 
-        # 2. Monthly precipitation normals (prefer 1991-2020 if >=15 yrs, else 1961-1990, else all available)
+        # 2. Monthly precipitation normals (prefer 1991-2020 if >=12 yrs, else 1961-1990, else all available or heightInterp)
         p91_raw, pn91 = compute_period_mean(hist_p, 1991, 2020, fallback_all=False)
         p61_raw, pn61 = compute_period_mean(hist_p, 1961, 1990, fallback_all=False)
-        p_all, _ = compute_period_mean(hist_p, 1880, 2025, fallback_all=True)
+        p_all, pn_all = compute_period_mean(hist_p, 1880, 2025, fallback_all=True)
 
-        p6190 = [round(p61_raw[m]) if (pn61 >= 12 and p61_raw[m] is not None) else round(p_all[m] or 25) for m in range(12)]
-        p9120 = [round(p91_raw[m]) if (pn91 >= 12 and p91_raw[m] is not None) else p6190[m] for m in range(12)]
+        if st.get('heightInterp') and pn_all < 5:
+            low_id, high_id, w = st['heightInterp']
+            p_low, _ = compute_period_mean(ref_hists_p[low_id], 1961, 1990, fallback_all=True)
+            p_hi, _ = compute_period_mean(ref_hists_p[high_id], 1961, 1990, fallback_all=True)
+            p6190 = [round((p_low[m] or 25) * (1 - w) + (p_hi[m] or 25) * w) for m in range(12)]
+            p9120 = list(p6190)
+        elif st.get('shortRef') and pn_all < 8:
+            pref_id = st.get('precipRef', st['shortRef'])
+            p_ref, _ = compute_period_mean(ref_hists_p[pref_id], 1961, 1990, fallback_all=True)
+            p6190 = [round(p_ref[m] or 25) for m in range(12)]
+            p9120 = list(p6190)
+        else:
+            p6190 = [round(p61_raw[m]) if (pn61 >= 12 and p61_raw[m] is not None) else round(p_all[m] or 25) for m in range(12)]
+            if wmo_data.get('precip'):
+                p9120 = wmo_data['precip']
+            else:
+                p9120 = [round(p91_raw[m]) if (pn91 >= 12 and p91_raw[m] is not None) else p6190[m] for m in range(12)]
 
         # 3. Diurnal Tmin/Tmax offsets & daily records
         own_gsod = gsod_cache.get(sid)
         diurnal_gsod = own_gsod or gsod_cache[st['fallbackDiurnal']]
-        min_off = diurnal_gsod['min_off']
-        max_off = diurnal_gsod['max_off']
+        if wmo_data.get('tMin') and wmo_data.get('tMax'):
+            tmin_9120 = wmo_data['tMin']
+            tmax_9120 = wmo_data['tMax']
+            min_off = [round(t9120[m] - tmin_9120[m], 2) for m in range(12)]
+            max_off = [round(tmax_9120[m] - t9120[m], 2) for m in range(12)]
+        else:
+            min_off = diurnal_gsod['min_off']
+            max_off = diurnal_gsod['max_off']
+            tmin_9120 = [round(t9120[m] - min_off[m], 1) for m in range(12)]
+            tmax_9120 = [round(t9120[m] + max_off[m], 1) for m in range(12)]
 
         tmin_6190 = [round(t6190[m] - min_off[m], 1) for m in range(12)]
         tmax_6190 = [round(t6190[m] + max_off[m], 1) for m in range(12)]
-        tmin_9120 = [round(t9120[m] - min_off[m], 1) for m in range(12)]
-        tmax_9120 = [round(t9120[m] + max_off[m], 1) for m in range(12)]
 
         daily_records = own_gsod['daily_records'] if own_gsod else {}
 
@@ -336,7 +442,7 @@ def main():
                 'lat': st['lat'],
                 'lon': st['lon'],
                 'elevation': st['elevation'],
-                'utcOffset': 6,
+                'utcOffset': st['utcOffset'],
                 'founded': st['founded'],
             },
             'hasWmo9120': wmo_t9120 is not None,

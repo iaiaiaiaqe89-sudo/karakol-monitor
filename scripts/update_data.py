@@ -32,20 +32,59 @@ START_YEAR = 2026
 START_MONTH = 9
 
 STATIONS = [
-    {'id': '36948', 'name': 'Каракол', 'group': 'Иссык-Куль', 'elevation': 1718},
-    {'id': '36934', 'name': 'Чолпон-Ата', 'group': 'Иссык-Куль', 'elevation': 1613},
-    {'id': '36927', 'name': 'Балыкчы', 'group': 'Иссык-Куль', 'elevation': 1660},
-    {'id': '36944', 'name': 'Кызыл-Суу', 'group': 'Иссык-Куль', 'elevation': 1767},
-    {'id': '38353', 'name': 'Бишкек', 'group': 'Бишкек и Чуй', 'elevation': 756},
-    {'id': '36911', 'name': 'Токмок', 'group': 'Бишкек и Чуй', 'elevation': 817},
-    {'id': '38355', 'name': 'Байтик', 'group': 'Бишкек и Чуй', 'elevation': 1579},
-    {'id': '38224', 'name': 'Кара-Балта', 'group': 'Бишкек и Чуй', 'elevation': 780},
-    {'id': '38228', 'name': 'Жаны-Жер', 'group': 'Бишкек и Чуй', 'elevation': 602},
-    {'id': '36914', 'name': 'Иссык-Ата', 'group': 'Бишкек и Чуй', 'elevation': 1775},
-    {'id': '38486', 'name': 'Ала-Арча', 'group': 'Бишкек и Чуй', 'elevation': 2145},
-    {'id': '38358', 'name': 'Суусамыр', 'group': 'Бишкек и Чуй', 'elevation': 2092},
-    {'id': '38359', 'name': 'Тоо-Ашуу', 'group': 'Бишкек и Чуй', 'elevation': 3225},
+    # Иссык-Куль (KG, UTC+6)
+    {'id': '36948', 'name': 'Каракол', 'group': 'Иссык-Куль', 'lat': 42.50, 'lon': 78.40, 'elevation': 1718, 'utcOffset': 6},
+    {'id': '36934', 'name': 'Чолпон-Ата', 'group': 'Иссык-Куль', 'lat': 42.64, 'lon': 77.07, 'elevation': 1613, 'utcOffset': 6},
+    {'id': '36927', 'name': 'Балыкчы', 'group': 'Иссык-Куль', 'lat': 42.46, 'lon': 76.18, 'elevation': 1660, 'utcOffset': 6},
+    {'id': '36944', 'name': 'Кызыл-Суу', 'group': 'Иссык-Куль', 'lat': 42.35, 'lon': 78.02, 'elevation': 1767, 'utcOffset': 6},
+    {'id': '38356', 'name': 'Тамчы', 'group': 'Иссык-Куль', 'lat': 42.58, 'lon': 76.70, 'elevation': 1654, 'utcOffset': 6},
+    {'id': '36954', 'name': 'Чон-Ашуу', 'group': 'Иссык-Куль', 'lat': 42.42, 'lon': 78.95, 'elevation': 2800, 'utcOffset': 6},
+    {'id': '36982', 'name': 'Тянь-Шань', 'group': 'Иссык-Куль', 'lat': 41.88, 'lon': 78.23, 'elevation': 3635, 'utcOffset': 6},
+    # Бишкек и Чуй (KG, UTC+6)
+    {'id': '38353', 'name': 'Бишкек', 'group': 'Бишкек и Чуй', 'lat': 42.85, 'lon': 74.53, 'elevation': 756, 'utcOffset': 6},
+    {'id': '36911', 'name': 'Токмок', 'group': 'Бишкек и Чуй', 'lat': 42.83, 'lon': 75.28, 'elevation': 817, 'utcOffset': 6},
+    {'id': '38355', 'name': 'Байтик', 'group': 'Бишкек и Чуй', 'lat': 42.67, 'lon': 74.57, 'elevation': 1579, 'utcOffset': 6},
+    {'id': '38224', 'name': 'Кара-Балта', 'group': 'Бишкек и Чуй', 'lat': 42.82, 'lon': 73.85, 'elevation': 780, 'utcOffset': 6},
+    {'id': '38228', 'name': 'Жаны-Жер', 'group': 'Бишкек и Чуй', 'lat': 43.13, 'lon': 74.40, 'elevation': 602, 'utcOffset': 6},
+    {'id': '36914', 'name': 'Иссык-Ата', 'group': 'Бишкек и Чуй', 'lat': 42.60, 'lon': 74.90, 'elevation': 1775, 'utcOffset': 6},
+    {'id': '38486', 'name': 'Ала-Арча', 'group': 'Бишкек и Чуй', 'lat': 42.57, 'lon': 74.48, 'elevation': 2145, 'utcOffset': 6},
+    {'id': '38358', 'name': 'Суусамыр', 'group': 'Бишкек и Чуй', 'lat': 42.18, 'lon': 73.95, 'elevation': 2092, 'utcOffset': 6},
+    {'id': '38359', 'name': 'Тоо-Ашуу', 'group': 'Бишкек и Чуй', 'lat': 42.36, 'lon': 73.81, 'elevation': 3225, 'utcOffset': 6},
+    # Талас (KG, UTC+6)
+    {'id': '38345', 'name': 'Талас', 'group': 'Талас', 'lat': 42.52, 'lon': 72.22, 'elevation': 1217, 'utcOffset': 6},
+    {'id': '38342', 'name': 'Кызыл-Адыр', 'group': 'Талас', 'lat': 42.62, 'lon': 71.60, 'elevation': 922, 'utcOffset': 6},
+    # Жамбыл (юг, KZ, UTC+5)
+    {'id': '38341', 'name': 'Тараз', 'group': 'Жамбыл (юг)', 'lat': 42.87, 'lon': 71.30, 'elevation': 651, 'utcOffset': 5},
+    {'id': '38229', 'name': 'Кордай', 'group': 'Жамбыл (юг)', 'lat': 43.32, 'lon': 74.93, 'elevation': 1140, 'utcOffset': 5},
+    {'id': '38344', 'name': 'Мерке', 'group': 'Жамбыл (юг)', 'lat': 42.88, 'lon': 73.17, 'elevation': 690, 'utcOffset': 5},
+    {'id': '38343', 'name': 'Кулан', 'group': 'Жамбыл (юг)', 'lat': 42.92, 'lon': 72.73, 'elevation': 700, 'utcOffset': 5},
+    {'id': '38218', 'name': 'Акыртобе', 'group': 'Жамбыл (юг)', 'lat': 42.99, 'lon': 72.10, 'elevation': 625, 'utcOffset': 5},
+    {'id': '38222', 'name': 'Толе Би (Шу)', 'group': 'Жамбыл (юг)', 'lat': 43.70, 'lon': 73.75, 'elevation': 455, 'utcOffset': 5},
+    # Алматы и область (KZ, UTC+5)
+    {'id': '36870', 'name': 'Алматы', 'group': 'Алматы и область', 'lat': 43.24, 'lon': 76.93, 'elevation': 847, 'utcOffset': 5},
+    {'id': '36875', 'name': 'Каменское плато', 'group': 'Алматы и область', 'lat': 43.18, 'lon': 76.97, 'elevation': 1316, 'utcOffset': 5},
+    {'id': '36869', 'name': 'Медеу', 'group': 'Алматы и область', 'lat': 43.17, 'lon': 77.04, 'elevation': 1472, 'utcOffset': 5},
+    {'id': '36873', 'name': 'Шымбулак', 'group': 'Алматы и область', 'lat': 43.13, 'lon': 77.08, 'elevation': 2193, 'utcOffset': 5},
+    {'id': '36879', 'name': 'БАО', 'group': 'Алматы и область', 'lat': 43.06, 'lon': 76.98, 'elevation': 2501, 'utcOffset': 5},
+    {'id': '36889', 'name': 'Мынжылкы', 'group': 'Алматы и область', 'lat': 43.02, 'lon': 77.04, 'elevation': 3017, 'utcOffset': 5},
+    {'id': '36885', 'name': 'Есик', 'group': 'Алматы и область', 'lat': 43.37, 'lon': 77.43, 'elevation': 944, 'utcOffset': 5},
+    {'id': '36838', 'name': 'Конаев', 'group': 'Алматы и область', 'lat': 43.85, 'lon': 77.02, 'elevation': 553, 'utcOffset': 5},
+    {'id': '36877', 'name': 'Узынагаш', 'group': 'Алматы и область', 'lat': 43.37, 'lon': 76.32, 'elevation': 813, 'utcOffset': 5},
+    {'id': '36874', 'name': 'Мынбаево', 'group': 'Алматы и область', 'lat': 43.50, 'lon': 76.27, 'elevation': 642, 'utcOffset': 5},
+    {'id': '36894', 'name': 'Шелек', 'group': 'Алматы и область', 'lat': 43.60, 'lon': 78.27, 'elevation': 606, 'utcOffset': 5},
+    {'id': '36899', 'name': 'Жаланаш', 'group': 'Алматы и область', 'lat': 43.05, 'lon': 78.65, 'elevation': 1698, 'utcOffset': 5},
+    {'id': '36907', 'name': 'Кеген', 'group': 'Алматы и область', 'lat': 43.02, 'lon': 79.22, 'elevation': 1844, 'utcOffset': 5},
+    {'id': '36953', 'name': 'Нарынкол', 'group': 'Алматы и область', 'lat': 42.73, 'lon': 80.19, 'elevation': 1806, 'utcOffset': 5},
+    {'id': '36905', 'name': 'Кыргызсай', 'group': 'Алматы и область', 'lat': 43.33, 'lon': 79.47, 'elevation': 1272, 'utcOffset': 5},
+    {'id': '36821', 'name': 'Баканас', 'group': 'Алматы и область', 'lat': 44.81, 'lon': 76.25, 'elevation': 396, 'utcOffset': 5},
+    {'id': '36819', 'name': 'Айдарлы', 'group': 'Алматы и область', 'lat': 44.19, 'lon': 75.83, 'elevation': 498, 'utcOffset': 5},
 ]
+STATION_MAP = {s['id']: s for s in STATIONS}
+
+
+def station_tz(sid):
+    off = STATION_MAP.get(sid, {}).get('utcOffset', 6)
+    return timezone(timedelta(hours=off))
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA_DIR = os.path.join(ROOT, 'data')
@@ -141,7 +180,7 @@ def parse_weather_html(html, default_year):
 def fetch_month_raw_obs(sid, year, month, now_utc):
     last_day = calendar.monthrange(year, month)[1]
     is_current = (year == now_utc.year and month == now_utc.month)
-    now_local = now_utc.astimezone(UTC_OFFSET)
+    now_local = now_utc.astimezone(station_tz(sid))
     is_current_local = (year == now_local.year and month == now_local.month)
 
     by_dt = {}
@@ -177,9 +216,11 @@ def fetch_month_raw_obs(sid, year, month, now_utc):
 
 def aggregate_month(sid, year, month, obs, now_utc):
     last_day = calendar.monthrange(year, month)[1]
-    now_local = now_utc.astimezone(UTC_OFFSET)
-    is_current_month = (year == now_local.year and month == now_local.month)
-    max_day = min(last_day, now_local.day) if is_current_month else last_day
+    st_tz = station_tz(sid)
+    now_met = now_utc.astimezone(UTC_OFFSET)  # Meteorological day boundary is 18:00 UTC (UTC+6) across both KG & KZ
+    now_local = now_utc.astimezone(st_tz)
+    is_current_month = (year == now_met.year and month == now_met.month)
+    max_day = min(last_day, now_met.day) if is_current_month else last_day
 
     days = []
     valid_avgs, valid_mins, valid_maxs = [], [], []
@@ -196,19 +237,21 @@ def aggregate_month(sid, year, month, obs, now_utc):
         sub = [o for o in obs if win_start <= o['dt'] <= win_end]
         ts_raw = [o['T'] for o in sub if o['T'] is not None]
 
-        # Standard WMO/Roshydromet single-term gap interpolation: if a single 3-hour slot
-        # inside the 8-term window is missing, linearly interpolate from its +-3h neighbors
-        # so missing one midday or night term doesn't bias the daily mean by +-0.6°C.
-        ts_for_mean = []
-        for step in range(8):
-            slot_dt = win_start + timedelta(hours=step * 3)
-            if slot_dt in t_by_dt:
-                ts_for_mean.append(t_by_dt[slot_dt])
-            else:
-                prev_t = t_by_dt.get(slot_dt - timedelta(hours=3))
-                next_t = t_by_dt.get(slot_dt + timedelta(hours=3))
-                if prev_t is not None and next_t is not None:
-                    ts_for_mean.append((prev_t + next_t) / 2.0)
+        # Standard WMO/Roshydromet single-term gap interpolation for 3-hourly stations;
+        # hourly airport stations (e.g. 38356 Tamchy, >8 obs/day) average all hourly readings directly.
+        if len(ts_raw) > 8:
+            ts_for_mean = ts_raw
+        else:
+            ts_for_mean = []
+            for step in range(8):
+                slot_dt = win_start + timedelta(hours=step * 3)
+                if slot_dt in t_by_dt:
+                    ts_for_mean.append(t_by_dt[slot_dt])
+                else:
+                    prev_t = t_by_dt.get(slot_dt - timedelta(hours=3))
+                    next_t = t_by_dt.get(slot_dt + timedelta(hours=3))
+                    if prev_t is not None and next_t is not None:
+                        ts_for_mean.append((prev_t + next_t) / 2.0)
 
         same_day = [o for o in obs if o['dt'].year == year and o['dt'].month == month and o['dt'].day == day]
         tmins = list(ts_raw) + [o['Tmin'] for o in same_day if o['dt'].hour in (3, 6) and o['Tmin'] is not None]
@@ -220,7 +263,7 @@ def aggregate_month(sid, year, month, obs, now_utc):
 
         snow_vals = [o['S'] for o in same_day if o['S'] is not None]
         snow = round(max(snow_vals), 1) if snow_vals else None
-        is_partial = is_current_month and day == now_local.day and now_utc < win_end
+        is_partial = is_current_month and day == now_met.day and now_utc < win_end
 
         if not ts_raw and not tmins and not tmaxs:
             days.append({'day': day, 'tMin': None, 'tMean': None, 'tMax': None, 'precip': None, 'snow': snow, 'obs': 0, 'partial': is_partial})
@@ -254,7 +297,7 @@ def aggregate_month(sid, year, month, obs, now_utc):
     latest_obs = None
     if month_obs:
         lo = month_obs[-1]
-        lo_local = lo['dt'].astimezone(UTC_OFFSET)
+        lo_local = lo['dt'].astimezone(st_tz)
         latest_obs = {
             'utc': lo['dt'].strftime('%Y-%m-%d %H:%M UTC'),
             'local': lo_local.strftime('%d.%m.%Y %H:%M'),
@@ -338,7 +381,7 @@ def rebuild_station_index(sid, now_utc):
             if tmax is not None and (rec['max'] is None or tmax > rec['max']):
                 rec['max'], rec['maxYear'] = tmax, yr
 
-    now_local = now_utc.astimezone(UTC_OFFSET)
+    now_local = now_utc.astimezone(station_tz(sid))
     idx = {
         'station': sid,
         'updatedUtc': now_utc.strftime('%Y-%m-%dT%H:%M:%SZ'),
@@ -363,7 +406,10 @@ def rebuild_master_catalog(now_utc):
             'id': sid,
             'name': st['name'],
             'group': st['group'],
+            'lat': st['lat'],
+            'lon': st['lon'],
             'elevation': st['elevation'],
+            'utcOffset': st['utcOffset'],
             'latestObs': idx.get('latestObs'),
             'monthsCount': len(idx.get('months', [])),
         })
@@ -440,7 +486,7 @@ def main():
         return res
 
     print(f'Updating {len(station_ids)} stations at {now_local.strftime("%d.%m.%Y %H:%M")} (+06)...')
-    with ThreadPoolExecutor(max_workers=6) as ex:
+    with ThreadPoolExecutor(max_workers=8) as ex:
         futs = [ex.submit(update_one_station, sid, targets_for(sid), now_utc) for sid in station_ids]
         for fut in futs:
             print(fut.result())

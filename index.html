@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Климат КР">
-  <title>Климатический монитор · Иссык-Куль и Чуй</title>
+  <title>Климатический монитор · Иссык-Куль, Чуй, Талас, Жамбыл, Алматы</title>
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
@@ -15,6 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Onest:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
   <script>
     (function(){
       var t = localStorage.getItem('kg-theme');
@@ -22,7 +23,7 @@
       document.documentElement.setAttribute('data-theme', t);
     })();
   </script>
-  <link rel="stylesheet" href="./styles.css?v=7">
+  <link rel="stylesheet" href="./styles.css?v=9">
 </head>
 <body>
   <!-- Subtle ambient alpine sky washes -->
@@ -92,6 +93,7 @@
         <div class="tab-glider" id="tabGlider" aria-hidden="true"></div>
         <button class="tab active" data-tab="monitor" role="tab" aria-selected="true">Монитор</button>
         <button class="tab" data-tab="archive" role="tab" aria-selected="false">Архив</button>
+        <button class="tab" data-tab="map" role="tab" aria-selected="false">Карта</button>
         <button class="tab" data-tab="climate" role="tab" aria-selected="false">Климат</button>
         <button class="tab" data-tab="chronicle" role="tab" aria-selected="false">Летопись</button>
       </div>
@@ -217,7 +219,7 @@
               <select id="archiveDayFilter" aria-label="Фильтр по дню"></select>
             </div>
             <div class="arch-seg" role="group" aria-label="Часовой пояс">
-              <button type="button" class="arch-btn active" data-tz="local">Бишкек +6</button>
+              <button type="button" class="arch-btn active" id="archiveTzLocalBtn" data-tz="local">Бишкек +6</button>
               <button type="button" class="arch-btn" data-tz="utc">UTC</button>
             </div>
             <button type="button" id="archiveOrderBtn" class="btn-subtle">Сначала новые ↓</button>
@@ -246,7 +248,29 @@
       </section>
     </section>
 
-    <!-- ==================== TAB 3: CLIMATE REFERENCE ==================== -->
+    <!-- ==================== TAB 3: INTERACTIVE STATION MAP ==================== -->
+    <section id="tab-map" class="tab-panel" hidden>
+      <div class="title-block">
+        <h1 class="page-title">Карта метеостанций</h1>
+        <p id="mapSubtitle" class="page-lead">Оперативные температуры по 41 станции Кыргызстана и Казахстана · коснитесь метки для открытия монитора</p>
+      </div>
+
+      <div id="mapRegionFilters" class="map-filters" role="group" aria-label="Фильтр по региону"></div>
+
+      <section class="glass-card map-card">
+        <div id="stationsMap" class="stations-map" role="region" aria-label="Интерактивная карта метеостанций"></div>
+        <div class="map-legend">
+          <span class="mleg"><i class="msw msw-frigid"></i>&le; &minus;10°</span>
+          <span class="mleg"><i class="msw msw-cold"></i>&minus;10…0°</span>
+          <span class="mleg"><i class="msw msw-mild"></i>0…+10°</span>
+          <span class="mleg"><i class="msw msw-warm"></i>+10…+20°</span>
+          <span class="mleg"><i class="msw msw-hot"></i>&ge; +20°</span>
+          <span class="map-legend-right" id="mapUpdatedLabel"></span>
+        </div>
+      </section>
+    </section>
+
+    <!-- ==================== TAB 4: CLIMATE REFERENCE ==================== -->
     <section id="tab-climate" class="tab-panel" hidden>
       <div class="title-block">
         <h1 id="climateTitle" class="page-title">Климатические таблицы</h1>
@@ -337,9 +361,15 @@
       <div class="modal-head">
         <div>
           <h2 id="stationModalTitle" class="section-title">Выбор метеостанции</h2>
-          <div class="card-sub">Иссык-Куль и Чуйская область · 13 станций с живыми сводками</div>
+          <div id="stationModalSub" class="card-sub">41 станция · Иссык-Куль, Чуй, Талас, Жамбыл и Алматы</div>
         </div>
-        <button type="button" id="stationModalClose" class="btn-close" aria-label="Закрыть">✕</button>
+        <div class="modal-head-actions">
+          <button type="button" id="modalOpenMapBtn" class="btn-subtle">🗺 На карте</button>
+          <button type="button" id="stationModalClose" class="btn-close" aria-label="Закрыть">✕</button>
+        </div>
+      </div>
+      <div class="modal-search-bar">
+        <input type="search" id="stationSearchInput" class="modal-search" placeholder="Поиск города, станции или ВМО (например: Алматы, Талас, 36870)…" autocomplete="off">
       </div>
       <div id="stationModalBody" class="modal-body"></div>
     </div>
@@ -354,6 +384,7 @@
 
   <div id="toast" class="toast" hidden role="status" aria-live="polite"></div>
 
-  <script src="./app.js?v=13"></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="./app.js?v=15"></script>
 </body>
 </html>

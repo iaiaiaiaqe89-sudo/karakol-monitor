@@ -1,12 +1,12 @@
 /**
  * Cloudflare Worker — Live Weather Proxy + Exact Cron Trigger
- * for Issyk-Kul & Chuy Climate Monitor (13 WMO stations).
+ * for Climate Monitor (41 WMO stations: Issyk-Kul, Chuy, Talas, Jambyl & Almaty).
  *
  * Free tier: 100,000 requests/day + exact Cron Triggers.
  *
  * Endpoints:
  *   GET /live?station=36948&month=12&year=2026  -> live aggregated daily + 3-hourly archive JSON
- *   GET /health                                 -> { ok: true }
+ *   GET /health                                 -> { ok: true, stations: 41 }
  *
  * Optional Secrets (Worker Settings -> Variables and Secrets):
  *   GH_TOKEN  — GitHub Personal Access Token (fine-grained: Actions Read & Write on karakol-monitor)
@@ -14,11 +14,21 @@
  *               on an exact schedule so the historical archive never misses a beat.
  */
 
-const ALLOWED_STATIONS = new Set([
-  '36948', '36934', '36927', '36944',
-  '38353', '36911', '38355', '38224',
-  '38228', '36914', '38486', '38358', '38359',
-]);
+const STATION_UTC_OFFSET = {
+  // Иссык-Куль (KG, UTC+6)
+  '36948': 6, '36934': 6, '36927': 6, '36944': 6, '38356': 6, '36954': 6, '36982': 6,
+  // Бишкек и Чуй (KG, UTC+6)
+  '38353': 6, '36911': 6, '38355': 6, '38224': 6, '38228': 6, '36914': 6, '38486': 6, '38358': 6, '38359': 6,
+  // Талас (KG, UTC+6)
+  '38345': 6, '38342': 6,
+  // Жамбыл (юг, KZ, UTC+5)
+  '38341': 5, '38229': 5, '38344': 5, '38343': 5, '38218': 5, '38222': 5,
+  // Алматы и область (KZ, UTC+5)
+  '36870': 5, '36875': 5, '36869': 5, '36873': 5, '36879': 5, '36889': 5, '36885': 5,
+  '36838': 5, '36877': 5, '36874': 5, '36894': 5, '36899': 5, '36907': 5, '36953': 5,
+  '36905': 5, '36821': 5, '36819': 5,
+};
+const ALLOWED_STATIONS = new Set(Object.keys(STATION_UTC_OFFSET));
 
 const GH_REPO = 'iaiaiaiaqe89-sudo/karakol-monitor';
 const GH_WORKFLOW = 'update.yml';
@@ -119,8 +129,8 @@ async function fetchHtml(url) {
   return resp.text();
 }
 
-function fmtLocal(ms) {
-  const d = new Date(ms + 6 * 3600 * 1000);
+function fmtLocal(ms, offsetHrs = 6) {
+  const d = new Date(ms + offsetHrs * 3600 * 1000);
   return `${pad2(d.getUTCDate())}.${pad2(d.getUTCMonth() + 1)}.${d.getUTCFullYear()} ${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}`;
 }
 
@@ -130,10 +140,11 @@ function fmtUtcIso(ms) {
 }
 
 function aggregateMonth(sid, year, month, obs, nowMs) {
+  const offsetHrs = STATION_UTC_OFFSET[sid] ?? 6;
   const lastDay = daysInMonth(year, month);
-  const nowLocal = new Date(nowMs + 6 * 3600 * 1000);
-  const isCurrentMonth = (year === nowLocal.getUTCFullYear() && month === (nowLocal.getUTCMonth() + 1));
-  const maxDay = isCurrentMonth ? Math.min(lastDay, nowLocal.getUTCDate()) : lastDay;
+  const nowMet = new Date(nowMs + 6 * 3600 * 1000); // Meteorological day boundary is 18:00 UTC across KG & KZ
+  const isCurrentMonth = (year === nowMet.getUTCFullYear() && month === (nowMet.getUTCMonth() + 1));
+  const maxDay = isCurrentMonth ? Math.min(lastDay, nowMet.getUTCDate()) : lastDay;
 
   const tByMs = new Map();
   for (const o of obs) {
@@ -154,15 +165,19 @@ function aggregateMonth(sid, year, month, obs, nowMs) {
     const sub = obs.filter((o) => o.ms >= winStart && o.ms <= winEnd);
     const tsRaw = sub.map((o) => o.T).filter((v) => v !== null);
 
-    const tsForMean = [];
-    for (let step = 0; step < 8; step++) {
-      const slotMs = winStart + step * 3 * 3600 * 1000;
-      if (tByMs.has(slotMs)) {
-        tsForMean.push(tByMs.get(slotMs));
-      } else {
-        const p = tByMs.get(slotMs - 3 * 3600 * 1000);
-        const n = tByMs.get(slotMs + 3 * 3600 * 1000);
-        if (p !== undefined && n !== undefined) tsForMean.push((p + n) / 2);
+    let tsForMean = [];
+    if (tsRaw.length > 8) {
+      tsForMean = tsRaw;
+    } else {
+      for (let step = 0; step < 8; step++) {
+        const slotMs = winStart + step * 3 * 3600 * 1000;
+        if (tByMs.has(slotMs)) {
+          tsForMean.push(tByMs.get(slotMs));
+        } else {
+          const p = tByMs.get(slotMs - 3 * 3600 * 1000);
+          const n = tByMs.get(slotMs + 3 * 3600 * 1000);
+          if (p !== undefined && n !== undefined) tsForMean.push((p + n) / 2);
+        }
       }
     }
 
@@ -176,7 +191,7 @@ function aggregateMonth(sid, year, month, obs, nowMs) {
 
     const snows = sameDay.map((o) => o.S).filter((v) => v !== null);
     const snow = snows.length ? Number(Math.max(...snows).toFixed(1)) : null;
-    const isPartial = isCurrentMonth && day === nowLocal.getUTCDate() && nowMs < winEnd;
+    const isPartial = isCurrentMonth && day === nowMet.getUTCDate() && nowMs < winEnd;
 
     if (!tsRaw.length && !tmins.length && !tmaxs.length) {
       days.push({ day, tMin: null, tMean: null, tMax: null, precip: null, snow, obs: 0, partial: isPartial });
@@ -201,7 +216,7 @@ function aggregateMonth(sid, year, month, obs, nowMs) {
     const lo = monthObs[monthObs.length - 1];
     latestObs = {
       utc: `${lo.yr}-${pad2(lo.mm)}-${pad2(lo.dd)} ${pad2(lo.hr)}:00 UTC`,
-      local: fmtLocal(lo.ms),
+      local: fmtLocal(lo.ms, offsetHrs),
       T: lo.T, wdir: lo.wdir, wspd: lo.wspd, cloud: lo.cloud, phen: lo.phen, Po: lo.Po, S: lo.S,
     };
   }
@@ -211,7 +226,7 @@ function aggregateMonth(sid, year, month, obs, nowMs) {
     year,
     month,
     updatedUtc: new Date(nowMs).toISOString().replace(/\.\d{3}Z$/, 'Z'),
-    updatedLocal: fmtLocal(nowMs),
+    updatedLocal: fmtLocal(nowMs, offsetHrs),
     summary: {
       daysCount: validAvgs.length,
       daysExpected: maxDay,

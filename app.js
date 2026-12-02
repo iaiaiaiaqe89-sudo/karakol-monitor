@@ -47,7 +47,20 @@
     lastEnriched: null,
     lastDoc: null,
     lastArchive: null,
+    mapRegion: 'all',
+    mapInstance: null,
+    mapTileLayer: null,
+    mapMarkersLayer: null,
   };
+
+  const REGION_GROUPS = [
+    { key: 'Иссык-Куль', label: 'Иссык-Кульская область', short: 'Иссык-Куль' },
+    { key: 'Бишкек и Чуй', label: 'Бишкек и Чуйская область', short: 'Бишкек и Чуй' },
+    { key: 'Талас', label: 'Таласская область', short: 'Талас' },
+    { key: 'Жамбыл (юг)', label: 'Жамбылская область (юг), Казахстан', short: 'Жамбыл (юг)' },
+    { key: 'Алматы и область', label: 'Алматы и Алматинская область, Казахстан', short: 'Алматы и обл.' },
+  ];
+  const MAJOR_MAP_IDS = new Set(['36948', '38353', '36870', '38345', '38341', '36934', '36927', '36982', '36821', '36953']);
 
   const $ = (id) => document.getElementById(id);
 
@@ -142,6 +155,7 @@
     const meta = $('metaThemeColor');
     if (meta) meta.setAttribute('content', next === 'dark' ? '#050d1c' : '#0b1f3a');
     if (state.lastEnriched && state.lastDoc) renderTemperatureChart(state.lastEnriched, state.lastDoc);
+    if (state.mapInstance) updateMapTiles();
     if (!$('tab-climate').hidden) renderAnnualChart();
     if (!$('tab-chronicle').hidden) renderChronicleTab();
   }
@@ -352,9 +366,13 @@
   /* ===================== HEADER & STATION PICKER ===================== */
   function renderHeroAndStations() {
     const st = state.climate.station;
+    const tzOff = st.utcOffset || 6;
+    const countrySuffix = st.region.includes('Казахстан') || st.region.includes('Кыргызстан')
+      ? ''
+      : (tzOff === 5 ? ' · Казахстан' : ' · Кыргызстан');
     document.title = `Климатический монитор · ${st.name} (ВМО ${st.id})`;
     $('heroStationId').textContent = st.id;
-    $('heroRegion').textContent = `${st.region} · Кыргызстан`;
+    $('heroRegion').textContent = `${st.region}${countrySuffix}`;
     $('heroTitle').textContent = st.name;
     $('heroCoords').innerHTML = `
       <span>${st.lat.toFixed(2)}° N, ${st.lon.toFixed(2)}° E</span>
@@ -375,17 +393,24 @@
       badge.hidden = true;
     }
 
-    // Always keep refresh button visible (runs live scrape on localhost, or pulls freshest raw commit on GitHub Pages)
     $('refreshBtn').hidden = false;
 
     $('footerSourceLink').href = `https://www.pogodaiklimat.ru/weather.php?id=${st.id}`;
     $('footerSourceLink').textContent = `pogodaiklimat.ru (ст. ${st.id})`;
-    $('footerUpdated').textContent = `Обновлено: ${state.index.updatedLocal} (UTC+6)`;
+    $('footerUpdated').textContent = `Обновлено: ${state.index.updatedLocal} (UTC+${tzOff})`;
 
     // Quick station strip
     const strip = $('stationStrip');
     strip.innerHTML = '';
-    const featuredIds = ['36948', '38353', '36934', '36927', '36911', '38355', '38224'];
+
+    const mapBtn = document.createElement('button');
+    mapBtn.type = 'button';
+    mapBtn.className = 'st-chip st-chip-map' + (state.currentTab === 'map' ? ' active' : '');
+    mapBtn.innerHTML = '<span>🗺 Карта</span>';
+    mapBtn.addEventListener('click', () => switchTab('map'));
+    strip.appendChild(mapBtn);
+
+    const featuredIds = ['36948', '38353', '36870', '36934', '38345', '38341', '36927', '36869', '36911'];
     const list = featuredIds.map((id) => state.catalog.stations.find((s) => s.id === id)).filter(Boolean);
     if (!list.some((s) => s.id === state.stationId)) {
       const cur = state.catalog.stations.find((s) => s.id === state.stationId);
@@ -395,30 +420,44 @@
     list.forEach((s) => {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'st-chip' + (s.id === state.stationId ? ' active' : '');
+      btn.className = 'st-chip' + (s.id === state.stationId && state.currentTab !== 'map' ? ' active' : '');
       const tStr = s.latestObs && s.latestObs.T !== null ? `<span class="st-chip-t">${fmtT(s.latestObs.T, true)}°</span>` : '';
       btn.innerHTML = `<span>${s.name}</span>${tStr}`;
-      btn.addEventListener('click', () => selectStation(s.id));
+      btn.addEventListener('click', () => {
+        if (state.currentTab === 'map') switchTab('monitor');
+        selectStation(s.id);
+      });
       strip.appendChild(btn);
     });
 
     const more = document.createElement('button');
     more.type = 'button';
     more.className = 'st-chip st-chip-more';
-    more.textContent = `Все ${state.catalog.stations.length} станций ▾`;
+    more.textContent = `Все ${state.catalog.stations.length} ▾`;
     more.addEventListener('click', openStationModal);
     strip.appendChild(more);
   }
 
-  function openStationModal() {
+  function renderStationModalList(query = '') {
     const body = $('stationModalBody');
     body.innerHTML = '';
-    const groups = ['Иссык-Куль', 'Бишкек и Чуй'];
-    groups.forEach((grp) => {
-      const items = state.catalog.stations.filter((s) => s.group === grp);
+    const q = query.trim().toLowerCase();
+    let totalShown = 0;
+
+    REGION_GROUPS.forEach((grp) => {
+      const items = state.catalog.stations.filter((s) => {
+        if (s.group !== grp.key) return false;
+        if (!q) return true;
+        return s.name.toLowerCase().includes(q)
+          || s.id.includes(q)
+          || grp.label.toLowerCase().includes(q);
+      });
+      if (!items.length) return;
+      totalShown += items.length;
+
       const h = document.createElement('div');
       h.className = 'st-group-title';
-      h.textContent = grp === 'Иссык-Куль' ? 'Иссык-Кульская область' : 'Бишкек и Чуйская область';
+      h.textContent = `${grp.label} (${items.length})`;
       body.appendChild(h);
 
       const grid = document.createElement('div');
@@ -438,6 +477,7 @@
         `;
         card.addEventListener('click', () => {
           closeStationModal();
+          if (state.currentTab === 'map') switchTab('monitor');
           selectStation(s.id);
         });
         grid.appendChild(card);
@@ -445,6 +485,17 @@
       body.appendChild(grid);
     });
 
+    if (totalShown === 0) {
+      body.innerHTML = '<div class="muted" style="padding:20px 4px;text-align:center">Станции не найдены. Попробуйте другое название или ВМО-код.</div>';
+    }
+  }
+
+  function openStationModal() {
+    const inp = $('stationSearchInput');
+    if (inp) inp.value = '';
+    const sub = $('stationModalSub');
+    if (sub && state.catalog) sub.textContent = `${state.catalog.stations.length} станций · Иссык-Куль, Чуй, Талас, Жамбыл и Алматы`;
+    renderStationModalList('');
     $('stationModal').hidden = false;
     $('stationPickerBtn').setAttribute('aria-expanded', 'true');
   }
@@ -452,6 +503,158 @@
   function closeStationModal() {
     $('stationModal').hidden = true;
     $('stationPickerBtn').setAttribute('aria-expanded', 'false');
+  }
+
+  /* ===================== TAB 3: INTERACTIVE STATION MAP ===================== */
+  function tempPinClass(t) {
+    if (t === null || t === undefined) return 'wx-pin-na';
+    if (t <= -10) return 'wx-pin-frigid';
+    if (t < 0) return 'wx-pin-cold';
+    if (t < 10) return 'wx-pin-mild';
+    if (t < 20) return 'wx-pin-warm';
+    return 'wx-pin-hot';
+  }
+
+  function updateMapTiles() {
+    if (!state.mapInstance || typeof L === 'undefined') return;
+    if (state.mapTileLayer) return; // OSM tiles adapt smoothly to dark theme via CSS filter
+    state.mapTileLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 17,
+      minZoom: 5,
+      attribution: '&copy; OpenStreetMap',
+    }).addTo(state.mapInstance);
+  }
+
+  function syncMapZoomClass() {
+    const el = $('stationsMap');
+    if (!el || !state.mapInstance) return;
+    el.classList.toggle('map-zoom-far', state.mapInstance.getZoom() <= 8);
+  }
+
+  function renderMapFilters() {
+    const box = $('mapRegionFilters');
+    if (!box || !state.catalog) return;
+    box.innerHTML = '';
+
+    const opts = [
+      { key: 'all', label: `Все (${state.catalog.stations.length})` },
+      ...REGION_GROUPS.map((g) => ({
+        key: g.key,
+        label: `${g.short} (${state.catalog.stations.filter((s) => s.group === g.key).length})`,
+      })),
+    ];
+
+    opts.forEach((o) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'st-chip' + (state.mapRegion === o.key ? ' active' : '');
+      btn.textContent = o.label;
+      btn.addEventListener('click', () => {
+        state.mapRegion = o.key;
+        renderMapFilters();
+        renderMapMarkers(true);
+      });
+      box.appendChild(btn);
+    });
+  }
+
+  function renderMapMarkers(fitBounds = false) {
+    if (!state.mapInstance || !state.catalog || typeof L === 'undefined') return;
+    if (state.mapMarkersLayer) {
+      state.mapMarkersLayer.clearLayers();
+    } else {
+      state.mapMarkersLayer = L.layerGroup().addTo(state.mapInstance);
+    }
+
+    const list = state.mapRegion === 'all'
+      ? state.catalog.stations
+      : state.catalog.stations.filter((s) => s.group === state.mapRegion);
+
+    const coords = [];
+    list.forEach((s) => {
+      if (typeof s.lat !== 'number' || typeof s.lon !== 'number') return;
+      coords.push([s.lat, s.lon]);
+      const t = s.latestObs && s.latestObs.T !== null ? s.latestObs.T : null;
+      const tText = t !== null ? `${fmtT(t, true)}°` : '—';
+      const active = s.id === state.stationId;
+      const major = MAJOR_MAP_IDS.has(s.id);
+      const cls = `wx-pin ${tempPinClass(t)}${major ? ' is-major' : ''}${active ? ' is-active' : ''}`;
+      const zOff = active ? 150 : (major ? 60 : 0);
+
+      const icon = L.divIcon({
+        className: 'wx-pin-wrap',
+        html: `<div class="${cls}"><span class="wx-pin-pill">${tText}</span><span class="wx-pin-name">${s.name}</span></div>`,
+        iconSize: [0, 0],
+        iconAnchor: [0, 0],
+      });
+
+      const marker = L.marker([s.lat, s.lon], { icon, zIndexOffset: zOff });
+      const lo = s.latestObs;
+      const wind = lo && lo.wspd !== null ? `${lo.wdir || ''} ${lo.wspd} м/с`.trim() : '';
+      const dtShort = lo && lo.local ? lo.local.replace(/\.\d{4}\s+/, ' ') : '';
+      const tzLabel = `UTC+${s.utcOffset || 6}`;
+      const tCls = t === null ? 'c-muted' : (t > 10 ? 'c-red' : (t < 0 ? 'c-blue' : 'c-green'));
+
+      const popupEl = document.createElement('div');
+      popupEl.innerHTML = `
+        <div class="mp-head">
+          <span class="mp-name">${s.name}</span>
+          <span class="mp-temp ${tCls}">${t !== null ? fmtT(t, true) + '°C' : '—'}</span>
+        </div>
+        <div class="mp-meta">ВМО ${s.id} · ${s.elevation} м · ${s.group}</div>
+        <div class="mp-obs">${dtShort ? `${dtShort} (${tzLabel})` : 'Нет свежей сводки'}${wind ? ` · ${wind}` : ''}</div>
+        <button type="button" class="mp-btn">Открыть монитор →</button>
+      `;
+      popupEl.querySelector('.mp-btn').addEventListener('click', () => {
+        state.mapInstance.closePopup();
+        switchTab('monitor');
+        selectStation(s.id);
+      });
+
+      marker.bindPopup(popupEl, { maxWidth: 260, closeButton: true, offset: [0, -10] });
+      marker.addTo(state.mapMarkersLayer);
+    });
+
+    if (fitBounds && coords.length) {
+      const b = L.latLngBounds(coords);
+      state.mapInstance.fitBounds(b, { padding: [36, 36], maxZoom: 11, animate: true });
+    }
+
+    const upd = $('mapUpdatedLabel');
+    if (upd && state.catalog.updatedLocal) {
+      upd.textContent = `Сводки: ${state.catalog.updatedLocal}`;
+    }
+  }
+
+  function renderMapTab() {
+    renderMapFilters();
+    const el = $('stationsMap');
+    if (!el) return;
+    if (typeof L === 'undefined') {
+      el.innerHTML = '<div class="muted" style="padding:36px;text-align:center">Не удалось загрузить библиотеку карты Leaflet. Проверьте подключение к интернету.</div>';
+      return;
+    }
+
+    const firstInit = !state.mapInstance;
+    if (firstInit) {
+      state.mapInstance = L.map('stationsMap', {
+        center: [42.95, 75.5],
+        zoom: 7,
+        zoomControl: true,
+        scrollWheelZoom: true,
+      });
+      state.mapInstance.on('zoomend', syncMapZoomClass);
+      updateMapTiles();
+    }
+    renderMapMarkers(firstInit);
+    syncMapZoomClass();
+    setTimeout(() => {
+      if (state.mapInstance) {
+        state.mapInstance.invalidateSize();
+        if (firstInit) renderMapMarkers(true);
+        syncMapZoomClass();
+      }
+    }, 80);
   }
 
   function renderMonthControls() {
@@ -636,7 +839,7 @@
       const dow = DOW_SHORT[new Date(year, month - 1, d.day).getDay()];
 
       const obsHint = d.partial
-        ? `<span class="day-obs" title="Сутки ещё не завершены (${d.obs}/8 сроков)">идут</span>`
+        ? `<span class="day-obs" title="Сутки ещё не завершены (${d.obs} сроков)">идут</span>`
         : (d.obs > 0 && d.obs < 6
           ? `<span class="day-obs" title="Неполный набор сводок: ${d.obs} из 8">${d.obs}/8</span>`
           : '');
@@ -719,9 +922,11 @@
       ? `Рекорды ${MONTHS_GEN[mIdx]} по летописи (${state.climate.historySpanT}): самый тёплый — <strong>${fmtT(mRec.warmestMonth.value, true)}° (${mRec.warmestMonth.year})</strong>, самый холодный — <strong>${fmtT(mRec.coldestMonth.value)}° (${mRec.coldestMonth.year})</strong>.`
       : '';
 
+    const tzOff = st.utcOffset || 6;
+    const metBoundaryTxt = tzOff === 5 ? '23:00 по Алматы (UTC+5)' : '00:00 по Бишкеку (UTC+6)';
     $('notesList').innerHTML = `
-      <li><strong>Источник данных.</strong> Оперативные значения рассчитаны по синоптическим сводкам метеостанции <strong>${st.name}</strong> (ВМО ${st.id}, ${st.lat.toFixed(2)}°N, ${st.lon.toFixed(2)}°E, ${st.elevation} м) с <a href="https://www.pogodaiklimat.ru/weather.php?id=${st.id}" target="_blank" rel="noopener">pogodaiklimat.ru</a>. Автообновление работает 4 раза в сутки, архив сохраняется в GitHub начиная с сентября 2026 года.</li>
-      <li><strong>Метеорологические сутки (UTC+6).</strong> Сутки начинаются в 18:00 UTC (00:00 по Бишкеку). Средняя — по срокам 18:00 UTC пред. дня — 15:00 UTC; минимум включает ночной <code>Tmin</code> (03/06 UTC), максимум — дневной <code>Tmax</code> (15/18 UTC). Для текущего месяца отклонение считается по норме уже прошедших суток.</li>
+      <li><strong>Источник данных.</strong> Оперативные значения рассчитаны по синоптическим сводкам метеостанции <strong>${st.name}</strong> (ВМО ${st.id}, ${st.lat.toFixed(2)}°N, ${st.lon.toFixed(2)}°E, ${st.elevation} м) с <a href="https://www.pogodaiklimat.ru/weather.php?id=${st.id}" target="_blank" rel="noopener">pogodaiklimat.ru</a>. Автообновление работает каждые 3 часа, архив сохраняется в GitHub начиная с сентября 2026 года.</li>
+      <li><strong>Метеорологические сутки.</strong> Начинаются в 18:00 UTC (${metBoundaryTxt}). Средняя — по срокам 18:00 UTC пред. дня — 15:00 UTC; минимум включает ночной <code>Tmin</code> (03/06 UTC), максимум — дневной <code>Tmax</code> (15/18 UTC). Для текущего месяца отклонение считается по норме уже прошедших суток.</li>
       <li><strong>Нормы и суточные рекорды.</strong> Норма 1991–2020: ${state.climate.normals['1991-2020'].label}; норма 1961–1990: ${state.climate.normals['1961-1990'].label}. Суточные рекорды (ромбы на графике): ${gsodInfo}. ${recText}</li>
     `;
   }
@@ -1044,7 +1249,7 @@
         html += `<div class="tt-row"><span class="tt-muted">Минимум</span><span class="tt-val tt-blue">${fmtT(item.tMin, true)}° <small class="tt-muted">(${fmtT(ns.tMin[md], true)}°)</small></span></div>`;
         html += `<div class="tt-row"><span class="tt-muted">Отклонение</span><span class="tt-val">${fmtAnom(item.anom)}°</span></div>`;
         html += `<div class="tt-row"><span class="tt-muted">Осадки</span><span class="tt-val">${item.precip !== null ? item.precip.toFixed(1) + ' мм' : '—'}${item.snow ? ` · ❄ ${item.snow} см` : ''}</span></div>`;
-        html += `<div class="tt-row"><span class="tt-muted">Сводки</span><span class="tt-val">${item.obs} / 8 сроков</span></div>`;
+        html += `<div class="tt-row"><span class="tt-muted">Сводки</span><span class="tt-val">${item.obs > 8 ? `${item.obs} сроков` : `${item.obs} / 8 сроков`}</span></div>`;
       } else if (item) {
         html += `<div class="tt-muted">Нет синоптических сводок за этот день</div>`;
       } else {
@@ -1146,16 +1351,21 @@
   function renderArchiveTab(archDoc) {
     state.lastArchive = archDoc;
     const st = state.climate.station;
+    const tzOff = st.utcOffset || 6;
     const { year, month, rows } = archDoc;
     const mIdx = month - 1;
 
+    const tzLocalBtn = $('archiveTzLocalBtn');
+    if (tzLocalBtn) tzLocalBtn.textContent = tzOff === 5 ? 'Алматы +5' : 'Бишкек +6';
+
     $('archiveTitle').textContent = `Архив погоды в ${st.prep}. ${MONTHS_NOM[mIdx]} ${year} г.`;
-    $('archiveSubtitle').textContent = `3-часовые синоптические сводки станции ВМО ${st.id} — температура, ветер, облачность, явления, давление и осадки.`;
+    const freqLabel = rows.length > 350 ? 'Часовые' : '3-часовые';
+    $('archiveSubtitle').textContent = `${freqLabel} синоптические сводки станции ВМО ${st.id} — температура, ветер, облачность, явления, давление и осадки.`;
 
     // Build day list in selected TZ
     const parsed = rows.map((r) => {
       const dtUtc = new Date(r[0]);
-      const dtLocal = new Date(dtUtc.getTime() + 6 * 3600 * 1000);
+      const dtLocal = new Date(dtUtc.getTime() + tzOff * 3600 * 1000);
       return {
         dtUtc, dtLocal,
         wdir: r[1], wspd: r[2], vis: r[3], phen: r[4], cloud: r[5],
@@ -1588,6 +1798,7 @@
     renderHeroAndStations();
     const key = chooseInitialKey(state.index.months);
     await selectMonthKey(key, pushUrl);
+    if (state.currentTab === 'map') renderMapTab();
     if (state.currentTab === 'climate') renderClimateTab();
     if (state.currentTab === 'chronicle') renderChronicleTab();
   }
@@ -1628,17 +1839,25 @@
     if (target === 'archive') {
       const arch = await loadArchive(state.stationId, state.currentKey);
       renderArchiveTab(arch);
+    } else if (target === 'map') {
+      renderMapTab();
     } else if (target === 'climate') {
       renderClimateTab();
     } else if (target === 'chronicle') {
       renderChronicleTab();
     }
+    if (state.catalog && state.climate) renderHeroAndStations();
   }
 
   function setupEvents() {
     $('themeBtn').addEventListener('click', () => applyTheme(isDark() ? 'light' : 'dark'));
     $('stationPickerBtn').addEventListener('click', openStationModal);
     $('stationModalClose').addEventListener('click', closeStationModal);
+    $('modalOpenMapBtn').addEventListener('click', () => {
+      closeStationModal();
+      switchTab('map');
+    });
+    $('stationSearchInput').addEventListener('input', (e) => renderStationModalList(e.target.value));
     $('stationModal').addEventListener('click', (e) => { if (e.target === $('stationModal')) closeStationModal(); });
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('stationModal').hidden) closeStationModal(); });
 
@@ -1735,6 +1954,7 @@
           renderMonthControls();
           renderMonitor(payload.daily);
           if (state.currentTab === 'archive') renderArchiveTab(payload.archive);
+          if (state.mapInstance) renderMapMarkers(false);
           const shortNext = (payload.daily.latestObs ? payload.daily.latestObs.local : payload.daily.updatedLocal).replace(/\.\d{4}\s+/, ' ');
           btn.classList.remove('spinning');
           if (label) label.textContent = 'Готово ✓';
