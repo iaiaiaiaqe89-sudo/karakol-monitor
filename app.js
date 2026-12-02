@@ -42,7 +42,7 @@
     chronMonth: 11,
     archiveDay: 'all',
     archiveTz: 'local',
-    archiveDesc: true,
+    archiveDesc: false,
     showNormals: true,
     showRecords: true,
     showPrecip: true,
