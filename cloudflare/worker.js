@@ -10,7 +10,7 @@
  *
  * Optional Secrets (Worker Settings -> Variables and Secrets):
  *   GH_TOKEN  — GitHub Personal Access Token (fine-grained: Actions Read & Write on karakol-monitor)
- *               Used ONLY by the Cron Trigger (e.g. "10 */3 * * *") to trigger GitHub Actions
+ *               Used ONLY by the Cron Trigger (every 3 hours at minute :10) to trigger GitHub Actions
  *               on an exact schedule so the historical archive never misses a beat.
  */
 

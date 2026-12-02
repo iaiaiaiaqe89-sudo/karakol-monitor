@@ -149,7 +149,7 @@
   const GH_REPO = 'iaiaiaiaqe89-sudo/karakol-monitor';
   // Optional Cloudflare Worker URL for <1s direct live refresh from pogodaiklimat.ru
   // (can also be set once via ?worker=https://your-worker.workers.dev)
-  const DEFAULT_LIVE_WORKER = '';
+  const DEFAULT_LIVE_WORKER = 'https://monitor-kg.iaiaiaiaqe89.workers.dev';
   let latestGitRef = 'main';
 
   function getLiveWorkerUrl() {
