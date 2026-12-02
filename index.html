@@ -25,7 +25,7 @@
       if (m) m.setAttribute('content', t === 'dark' ? '#0b0f14' : '#f4f6f9');
     })();
   </script>
-  <link rel="stylesheet" href="./styles.css?v=11">
+  <link rel="stylesheet" href="./styles.css?v=13">
 </head>
 <body>
   <!-- Sticky Top App Bar (Single clean navigation level) -->
@@ -36,7 +36,8 @@
           <span class="brand-dot" aria-hidden="true"></span>
           <span class="brand-text">Климат</span>
         </a>
-        <div class="mode-switch" role="tablist" aria-label="Режим работы">
+        <div class="mode-switch" id="modeSwitch" role="tablist" aria-label="Режим работы">
+          <div class="mode-glider" id="modeGlider" aria-hidden="true"></div>
           <button type="button" class="mode-btn active" data-mode="station" role="tab" aria-selected="true">Станция</button>
           <button type="button" class="mode-btn" data-mode="map" role="tab" aria-selected="false">Карта</button>
         </div>
@@ -101,6 +102,7 @@
         <button class="subtab" data-tab="archive" role="tab" aria-selected="false">Архив</button>
         <button class="subtab" data-tab="climate" role="tab" aria-selected="false">Климат</button>
         <button class="subtab" data-tab="chronicle" role="tab" aria-selected="false">Летопись</button>
+        <div class="subtab-ink" id="subtabInk" aria-hidden="true"></div>
       </nav>
 
       <!-- Shared Month Bar (Monitor & Archive only, instant-switch selects) -->
@@ -388,6 +390,6 @@
   <div id="toast" class="toast" hidden role="status" aria-live="polite"></div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-  <script src="./app.js?v=17"></script>
+  <script src="./app.js?v=19"></script>
 </body>
 </html>

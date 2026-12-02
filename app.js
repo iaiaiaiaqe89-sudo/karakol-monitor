@@ -52,8 +52,11 @@
     mapLayer: 'all', // 'all' | 'wmo' | 'aws'
     mapRegion: 'all',
     mapInstance: null,
-    mapTileLayer: null,
-    mapMarkersLayer: null,
+    mapTileLayers: [],
+    mapCanvas: null,
+    mapHitBoxes: [],
+    mapHoverId: null,
+    mapRafId: 0,
   };
 
   const REGION_GROUPS = [
@@ -221,6 +224,21 @@
   let activeTableRow = null;
   let stationReqSeq = 0;
 
+  function positionIndicator(containerId, indicatorId, activeSel, padLeft = 0) {
+    const box = $(containerId);
+    const ind = $(indicatorId);
+    if (!box || !ind) return;
+    const act = box.querySelector(activeSel);
+    if (!act || !act.offsetWidth) return;
+    ind.style.width = `${act.offsetWidth}px`;
+    ind.style.transform = `translate3d(${act.offsetLeft - padLeft}px, 0, 0)`;
+  }
+
+  function updateIndicators() {
+    positionIndicator('modeSwitch', 'modeGlider', '.mode-btn.active', 2);
+    positionIndicator('mainTabs', 'subtabInk', '.subtab.active', 0);
+  }
+
   function applyTheme(next) {
     state.theme = next;
     document.documentElement.setAttribute('data-theme', next);
@@ -229,7 +247,10 @@
     if (meta) meta.setAttribute('content', next === 'dark' ? '#0b0f14' : '#f4f6f9');
     if (state.climate && state.index) renderHeroAndStations();
     if (state.lastEnriched && state.lastDoc) renderTemperatureChart(state.lastEnriched, state.lastDoc);
-    if (state.mapInstance) updateMapTiles();
+    if (state.mapInstance) {
+      updateMapTiles();
+      scheduleCanvasPinsDraw();
+    }
     if (!$('tab-archive').hidden && state.lastArchive) renderArchiveTab(state.lastArchive);
     if (!$('tab-climate').hidden) renderAnnualChart();
     if (!$('tab-chronicle').hidden) renderChronicleTab();
@@ -621,18 +642,28 @@
 
   function updateMapTiles() {
     if (!state.mapInstance || typeof L === 'undefined') return;
-    if (state.mapTileLayer) return;
-    state.mapTileLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 17,
-      minZoom: 5,
-      attribution: '&copy; OpenStreetMap',
-    }).addTo(state.mapInstance);
-  }
+    state.mapTileLayers.forEach((l) => state.mapInstance.removeLayer(l));
+    state.mapTileLayers = [];
 
-  function syncMapZoomClass() {
-    const el = $('stationsMap');
-    if (!el || !state.mapInstance) return;
-    el.classList.toggle('map-zoom-far', state.mapInstance.getZoom() <= 8);
+    if (isDark()) {
+      // Native matte Dark Gray Esri tiles — ZERO CSS filter GPU cost (locked 60-120fps panning!)
+      const base = L.tileLayer(
+        'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+        { maxZoom: 16, minZoom: 5, attribution: '&copy; Esri' }
+      ).addTo(state.mapInstance);
+      const refs = L.tileLayer(
+        'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
+        { maxZoom: 16, minZoom: 5, pane: 'overlayPane' }
+      ).addTo(state.mapInstance);
+      state.mapTileLayers = [base, refs];
+    } else {
+      // Native light Esri World Topo Map (crisp Tian Shan terrain relief, ZERO CSS filters!)
+      const topo = L.tileLayer(
+        'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}',
+        { maxZoom: 17, minZoom: 5, attribution: '&copy; Esri' }
+      ).addTo(state.mapInstance);
+      state.mapTileLayers = [topo];
+    }
   }
 
   function updateMapLayerCounts() {
@@ -679,74 +710,213 @@
     });
   }
 
+  function drawRoundRectPath(ctx, x, y, w, h, r) {
+    const rr = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + rr, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rr);
+    ctx.arcTo(x + w, y + h, x, y + h, rr);
+    ctx.arcTo(x, y + h, x, y, rr);
+    ctx.arcTo(x, y, x + w, y, rr);
+    ctx.closePath();
+  }
+
+  function collectVisibleMapItems() {
+    const items = [];
+    const showWmo = state.mapLayer === 'all' || state.mapLayer === 'wmo';
+    const showAws = state.mapLayer === 'all' || state.mapLayer === 'aws';
+
+    if (showWmo && state.catalog) {
+      for (const s of state.catalog.stations) {
+        if (typeof s.lat !== 'number' || typeof s.lon !== 'number') continue;
+        const t = s.latestObs && s.latestObs.T !== null ? s.latestObs.T : null;
+        const active = s.id === state.stationId;
+        const major = MAJOR_MAP_IDS.has(s.id);
+        const prio = active ? 4 : (major ? 3 : 2);
+        items.push({ id: s.id, kind: 'wmo', name: s.name, lat: s.lat, lon: s.lon, t, active, major, prio, raw: s });
+      }
+    }
+    if (showAws && state.awsData && Array.isArray(state.awsData.stations)) {
+      for (const s of state.awsData.stations) {
+        if (typeof s.lat !== 'number' || typeof s.lon !== 'number') continue;
+        const major = MAJOR_MAP_IDS.has(s.id);
+        const prio = major ? 2.5 : 1;
+        items.push({ id: s.id, kind: 'aws', name: s.name, lat: s.lat, lon: s.lon, t: s.T, active: false, major, prio, raw: s });
+      }
+    }
+    // Sort ascending by priority so highest-priority pins draw LAST (on top!)
+    items.sort((a, b) => {
+      const ha = a.id === state.mapHoverId ? 10 : a.prio;
+      const hb = b.id === state.mapHoverId ? 10 : b.prio;
+      return ha - hb;
+    });
+    return items;
+  }
+
+  function scheduleCanvasPinsDraw() {
+    if (!state.mapInstance || !state.mapCanvas) return;
+    if (state.mapRafId) return;
+    state.mapRafId = requestAnimationFrame(() => {
+      state.mapRafId = 0;
+      drawCanvasPins();
+    });
+  }
+
+  function drawCanvasPins() {
+    const map = state.mapInstance;
+    const canvas = state.mapCanvas;
+    if (!map || !canvas) return;
+
+    const size = map.getSize();
+    if (!size.x || !size.y) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const cw = Math.round(size.x * dpr);
+    const ch = Math.round(size.y * dpr);
+    if (canvas.width !== cw || canvas.height !== ch) {
+      canvas.width = cw;
+      canvas.height = ch;
+      canvas.style.width = `${size.x}px`;
+      canvas.style.height = `${size.y}px`;
+    }
+
+    const ctx = canvas.getContext('2d');
+    // Keep canvas aligned with viewport inside markerPane (strictly below popupPane z-index 700!)
+    L.DomUtil.setPosition(canvas, map.containerPointToLayerPoint([0, 0]));
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, size.x, size.y);
+
+    const zoom = map.getZoom();
+    const compactFar = zoom < 8.6;
+    const dark = isDark();
+    const items = collectVisibleMapItems();
+    const hitBoxes = [];
+
+    // Pre-project visible items & decide label visibility using top-down collision avoidance
+    const projected = [];
+    for (const item of items) {
+      const pt = map.latLngToContainerPoint([item.lat, item.lon]);
+      if (pt.x < -64 || pt.x > size.x + 64 || pt.y < -36 || pt.y > size.y + 44) continue;
+      projected.push({ ...item, x: pt.x, y: pt.y });
+    }
+
+    // Top-down collision boxes for crisp, zero-overlap labels
+    const labelAllowed = new Set();
+    const usedBoxes = [];
+    const collides = (b) => usedBoxes.some((u) => !(b.x2 < u.x1 || b.x1 > u.x2 || b.y2 < u.y1 || b.y1 > u.y2));
+
+    for (let i = projected.length - 1; i >= 0; i--) {
+      const p = projected[i];
+      const hovered = p.id === state.mapHoverId;
+      const isBig = p.active || p.major || hovered || !compactFar;
+      const pillW = isBig ? 46 : 38;
+      const pillH = isBig ? 21 : 17;
+      const pillBox = { x1: p.x - pillW / 2 - 2, y1: p.y - pillH / 2 - 2, x2: p.x + pillW / 2 + 2, y2: p.y + pillH / 2 + 2 };
+
+      if (hovered || p.active || p.major || !compactFar) {
+        const lblW = Math.min(115, p.name.length * 6.3 + 10);
+        const lblBox = { x1: p.x - lblW / 2, y1: p.y + pillH / 2 + 1, x2: p.x + lblW / 2, y2: p.y + pillH / 2 + 16 };
+        if (hovered || p.active || !collides(lblBox)) {
+          labelAllowed.add(p.id);
+          usedBoxes.push(lblBox);
+        }
+      }
+      usedBoxes.push(pillBox);
+    }
+
+    // Draw all pins in painter's order (highest priority on top)
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    for (const p of projected) {
+      const hovered = p.id === state.mapHoverId;
+      const isBig = p.active || p.major || hovered || !compactFar;
+      const tText = p.t !== null ? `${fmtT(p.t, true)}°` : '—';
+
+      ctx.font = `700 ${isBig ? 11.2 : 9.8}px "JetBrains Mono", ui-monospace, monospace`;
+      const tw = ctx.measureText(tText).width;
+      const padX = isBig ? 7.5 : 5.5;
+      const pillW = Math.max(isBig ? 38 : 31, Math.ceil(tw + padX * 2));
+      const pillH = isBig ? 21 : 17;
+      const px = Math.round(p.x - pillW / 2);
+      const py = Math.round(p.y - pillH / 2);
+      const rad = p.kind === 'aws' ? 5 : pillH / 2;
+
+      // Subtle shadow for crisp legibility over map terrain
+      ctx.save();
+      ctx.fillStyle = tempPillBg(p.t);
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.34)';
+      ctx.shadowBlur = hovered ? 10 : 5;
+      ctx.shadowOffsetY = 2;
+      drawRoundRectPath(ctx, px, py, pillW, pillH, rad);
+      ctx.fill();
+      ctx.restore();
+
+      // Border (dashed for AWS meteo.kg, solid white for WMO, accent ring for active/hover)
+      ctx.save();
+      if (p.active || hovered) {
+        ctx.strokeStyle = dark ? '#ffffff' : '#0d1520';
+        ctx.lineWidth = 2.4;
+        drawRoundRectPath(ctx, px - 1.5, py - 1.5, pillW + 3, pillH + 3, rad + 1.5);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+      ctx.lineWidth = isBig ? 1.5 : 1.1;
+      if (p.kind === 'aws') ctx.setLineDash([3.5, 2.2]);
+      drawRoundRectPath(ctx, px, py, pillW, pillH, rad);
+      ctx.stroke();
+      ctx.restore();
+
+      // Temperature text
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(tText, p.x, p.y + 0.5);
+
+      // Station name pill beneath (collision-free!)
+      if (labelAllowed.has(p.id)) {
+        ctx.font = '700 10.2px "Onest", -apple-system, sans-serif';
+        const nw = ctx.measureText(p.name).width;
+        const lw = Math.ceil(nw + 10);
+        const lh = 15;
+        const lx = Math.round(p.x - lw / 2);
+        const ly = Math.round(py + pillH + 2);
+        ctx.fillStyle = dark ? 'rgba(13, 18, 25, 0.88)' : 'rgba(255, 255, 255, 0.92)';
+        drawRoundRectPath(ctx, lx, ly, lw, lh, 4);
+        ctx.fill();
+        ctx.fillStyle = dark ? '#edf2f7' : '#0d1520';
+        ctx.fillText(p.name, p.x, ly + lh / 2 + 0.4);
+      }
+
+      hitBoxes.push({ x1: px - 4, y1: py - 4, x2: px + pillW + 4, y2: py + pillH + (labelAllowed.has(p.id) ? 18 : 4), item: p });
+    }
+
+    state.mapHitBoxes = hitBoxes;
+  }
+
+  function hitTestMapPoint(pt) {
+    const boxes = state.mapHitBoxes;
+    for (let i = boxes.length - 1; i >= 0; i--) {
+      const b = boxes[i];
+      if (pt.x >= b.x1 && pt.x <= b.x2 && pt.y >= b.y1 && pt.y <= b.y2) return b.item;
+    }
+    return null;
+  }
+
   function renderMapMarkers(fitBounds = false) {
     if (!state.mapInstance || !state.catalog || typeof L === 'undefined') return;
     updateMapLayerCounts();
 
-    if (state.mapMarkersLayer) {
-      state.mapMarkersLayer.clearLayers();
-    } else {
-      state.mapMarkersLayer = L.layerGroup().addTo(state.mapInstance);
-    }
-
-    const showWmo = state.mapLayer === 'all' || state.mapLayer === 'wmo';
-    const showAws = state.mapLayer === 'all' || state.mapLayer === 'aws';
-    const coords = [];
-
-    if (showWmo) {
-      state.catalog.stations.forEach((s) => {
-        if (typeof s.lat !== 'number' || typeof s.lon !== 'number') return;
-        if (state.mapRegion === 'all' || s.group === state.mapRegion) coords.push([s.lat, s.lon]);
-        const t = s.latestObs && s.latestObs.T !== null ? s.latestObs.T : null;
-        const tText = t !== null ? `${fmtT(t, true)}°` : '—';
-        const active = s.id === state.stationId;
-        const major = MAJOR_MAP_IDS.has(s.id);
-        const cls = `wx-pin${major ? ' is-major' : ''}${active ? ' is-active' : ''}`;
-        const zOff = active ? 160 : (major ? 70 : 10);
-
-        const icon = L.divIcon({
-          className: 'wx-pin-wrap',
-          html: `<div class="${cls}"><span class="wx-pin-pill" style="background:${tempPillBg(t)}">${tText}</span><span class="wx-pin-name">${s.name}</span></div>`,
-          iconSize: [0, 0],
-          iconAnchor: [0, 0],
-        });
-
-        const marker = L.marker([s.lat, s.lon], { icon, zIndexOffset: zOff });
-        marker.bindPopup(() => buildMapPopupEl(s), { maxWidth: 260, closeButton: true, offset: [0, -10] });
-        marker.addTo(state.mapMarkersLayer);
-      });
-    }
-
-    if (showAws && state.awsData && Array.isArray(state.awsData.stations)) {
-      state.awsData.stations.forEach((s) => {
-        if (typeof s.lat !== 'number' || typeof s.lon !== 'number') return;
-        if (state.mapRegion === 'all' || state.mapRegion === 'Юг и Нарын') coords.push([s.lat, s.lon]);
-        const tText = s.T !== null ? `${fmtT(s.T, true)}°` : '—';
-        const major = MAJOR_MAP_IDS.has(s.id);
-        const cls = `wx-pin is-aws${major ? ' is-major' : ''}`;
-        const zOff = major ? 55 : 0;
-
-        const icon = L.divIcon({
-          className: 'wx-pin-wrap',
-          html: `<div class="${cls}"><span class="wx-pin-pill" style="background:${tempPillBg(s.T)}">${tText}</span><span class="wx-pin-name">${s.name}</span></div>`,
-          iconSize: [0, 0],
-          iconAnchor: [0, 0],
-        });
-
-        const marker = L.marker([s.lat, s.lon], { icon, zIndexOffset: zOff });
-        marker.bindPopup(() => buildAwsPopupEl(s), { maxWidth: 270, closeButton: true, offset: [0, -10] });
-        marker.addTo(state.mapMarkersLayer);
-      });
-    }
-
     if (fitBounds) {
       const preset = MAP_REGION_BOUNDS[state.mapRegion];
       if (preset) {
-        state.mapInstance.fitBounds(preset, { padding: [30, 30], maxZoom: 11, animate: true });
-      } else if (coords.length) {
-        state.mapInstance.fitBounds(L.latLngBounds(coords), { padding: [34, 34], maxZoom: 11, animate: true });
+        state.mapInstance.fitBounds(preset, { padding: [30, 30], maxZoom: 11, animate: true, duration: 0.45 });
+      } else {
+        const items = collectVisibleMapItems();
+        if (items.length) {
+          state.mapInstance.fitBounds(L.latLngBounds(items.map((x) => [x.lat, x.lon])), { padding: [34, 34], maxZoom: 11, animate: true, duration: 0.45 });
+        }
       }
     }
+
+    scheduleCanvasPinsDraw();
 
     const upd = $('mapUpdatedLabel');
     if (upd) {
@@ -769,25 +939,64 @@
 
     const firstInit = !state.mapInstance;
     if (firstInit) {
-      state.mapInstance = L.map('stationsMap', {
+      const map = L.map('stationsMap', {
         center: [42.6, 75.5],
         zoom: 7,
+        zoomSnap: 0.25,
+        zoomDelta: 0.5,
+        wheelPxPerZoomLevel: 95,
+        wheelDebounceTime: 20,
+        inertiaDeceleration: 2400,
+        inertiaMaxSpeed: 1800,
         zoomControl: true,
         scrollWheelZoom: true,
         preferCanvas: true,
       });
-      state.mapInstance.on('zoomend', syncMapZoomClass);
+      state.mapInstance = map;
       updateMapTiles();
+
+      // Single Retina Canvas overlay inside markerPane (above tiles/labels, strictly BELOW popups!)
+      const canvas = document.createElement('canvas');
+      canvas.className = 'wx-canvas-pins';
+      map.getPanes().markerPane.appendChild(canvas);
+      state.mapCanvas = canvas;
+
+      map.on('move zoom viewreset resize zoomend moveend', scheduleCanvasPinsDraw);
+      map.on('mousemove', (ev) => {
+        const hit = hitTestMapPoint(ev.containerPoint);
+        const nextId = hit ? hit.id : null;
+        if (nextId !== state.mapHoverId) {
+          state.mapHoverId = nextId;
+          el.classList.toggle('is-pin-hover', Boolean(hit));
+          scheduleCanvasPinsDraw();
+        }
+      });
+      map.on('mouseout', () => {
+        if (state.mapHoverId !== null) {
+          state.mapHoverId = null;
+          el.classList.remove('is-pin-hover');
+          scheduleCanvasPinsDraw();
+        }
+      });
+      map.on('click', (ev) => {
+        const hit = hitTestMapPoint(ev.containerPoint);
+        if (!hit) return;
+        const content = hit.kind === 'aws' ? buildAwsPopupEl(hit.raw) : buildMapPopupEl(hit.raw);
+        L.popup({ maxWidth: 270, closeButton: true, offset: [0, -14] })
+          .setLatLng([hit.lat, hit.lon])
+          .setContent(content)
+          .openOn(map);
+      });
     }
+
     renderMapMarkers(firstInit);
-    syncMapZoomClass();
     setTimeout(() => {
       if (state.mapInstance) {
-        state.mapInstance.invalidateSize();
+        state.mapInstance.invalidateSize(false);
         if (firstInit) renderMapMarkers(true);
-        syncMapZoomClass();
+        else scheduleCanvasPinsDraw();
       }
-    }, 80);
+    }, 60);
   }
 
   function renderMonthControls() {
@@ -2019,8 +2228,11 @@
     $('view-station').hidden = (mode !== 'station');
     $('view-map').hidden = (mode !== 'map');
     $('stationPickerBtn').hidden = (mode !== 'station');
+    updateIndicators();
     if (mode === 'map') {
       renderMapView();
+    } else {
+      requestAnimationFrame(updateIndicators);
     }
   }
 
@@ -2062,6 +2274,7 @@
       b.classList.toggle('active', active);
       b.setAttribute('aria-selected', String(active));
     });
+    updateIndicators();
 
     $('sharedMonthBar').hidden = !(target === 'monitor' || target === 'archive');
     document.querySelectorAll('.tab-panel').forEach((sec) => {
@@ -2121,6 +2334,7 @@
       });
     });
 
+    window.addEventListener('resize', updateIndicators, { passive: true });
     window.addEventListener('scroll', () => dismissAllChartTips(false), { passive: true });
     document.addEventListener('pointerdown', (ev) => {
       if (!ev.target.closest('#tempChartWrap, #mobileDayCard, #dailyTableBody, #annualChartWrap, #chronChartWrap')) {
@@ -2252,6 +2466,10 @@
 
   async function init() {
     setupEvents();
+    requestAnimationFrame(updateIndicators);
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(updateIndicators);
+    }
     try {
       const [cat] = await Promise.all([
         fetchJson('./data/stations.json'),
