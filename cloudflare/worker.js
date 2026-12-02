@@ -354,6 +354,103 @@ async function handleLiveAll(url, request) {
   return resp;
 }
 
+const AWS_COORD_FIX = {
+  23: [39.893, 70.640],
+  25: [40.257, 72.128],
+  22: [39.969, 69.927],
+  33: [40.916, 73.760],
+};
+const WIND_RU_SHORT = {
+  'Северный': 'С', 'Северо-восточный': 'СВ', 'Восточный': 'В', 'Юго-восточный': 'ЮВ',
+  'Южный': 'Ю', 'Юго-западный': 'ЮЗ', 'Западный': 'З', 'Северо-западный': 'СЗ',
+};
+
+function cleanAwsName(raw) {
+  let s = (raw || '').trim();
+  s = s.replace(/\s*\((CAE|NESA|Microstep)\)\s*/gi, '');
+  s = s.replace(/^(АП\(Е\)\+МП|АП\(Е\)|АМС\s+ГП|АМС|СЛС)\s+/i, '');
+  s = s.replace(/^р\.\s*[^-]+-\s*(с\.|уроч\.)\s*/i, '');
+  return s.replace(/\s{2,}/g, ' ').trim() || raw;
+}
+
+async function handleAws(url) {
+  const force = url.searchParams.get('force') === '1';
+  const cache = typeof caches !== 'undefined' ? caches.default : null;
+  const cacheKey = new Request('https://monitor-kg.cache/aws-meteo-kg');
+  if (cache && !force) {
+    const cached = await cache.match(cacheKey);
+    if (cached) return cached;
+  }
+
+  const upstream = await fetch('https://www.meteo.kg/ru/csdn/current-weather-map', {
+    headers: { 'User-Agent': FETCH_HEADERS['User-Agent'], 'Accept': 'application/json' },
+  });
+  if (!upstream.ok) throw new Error(`meteo.kg HTTP ${upstream.status}`);
+  const raw = await upstream.json();
+  const dataMap = (raw && raw.data) || {};
+  const nowMs = Date.now();
+  const cutoffMs = nowMs + 6 * 3600 * 1000 - 7 * 86400 * 1000;
+
+  const stations = [];
+  for (const item of Object.values(dataMap)) {
+    if (!item || item.stationId == null) continue;
+    const tVal = parseFloatOrNull(String(item.temperature ?? ''));
+    if (tVal === null || tVal < -60 || tVal > 55) continue;
+    let lat = Number(item.lat || 0);
+    let lon = Number(item.long || 0);
+    if ((lat < 38 || lon < 68) && AWS_COORD_FIX[item.stationId]) {
+      [lat, lon] = AWS_COORD_FIX[item.stationId];
+    }
+    if (lat < 38 || lon < 68) continue;
+
+    const dtRaw = String((item.date && item.date.date) || '').slice(0, 16);
+    if (dtRaw.length < 16) continue;
+    const obsMs = Date.parse(dtRaw.replace(' ', 'T') + 'Z');
+    if (!Number.isFinite(obsMs) || obsMs < cutoffMs) continue;
+
+    const rhRaw = parseFloatOrNull(String(item.humidity ?? ''));
+    const rh = rhRaw !== null && rhRaw > 0 && rhRaw <= 100 ? Math.round(rhRaw) : null;
+    const wspdRaw = parseFloatOrNull(String(item.windSpeed ?? ''));
+    const wspd = wspdRaw !== null ? Number(wspdRaw.toFixed(1)) : null;
+    const wdirRu = item.windDirectionNameRu || item.windDirection || '';
+    const wdir = WIND_RU_SHORT[wdirRu] || (wdirRu ? wdirRu.slice(0, 3) : '');
+    const precip = parseFloatOrNull(String(item.precipitation ?? ''));
+    const vis = parseFloatOrNull(String(item.visibility ?? ''));
+    const fullName = String(item.stationName || `АМС ${item.stationId}`).trim();
+    const [ymd, hm] = dtRaw.split(' ');
+    const [yy, mm, dd] = ymd.split('-');
+
+    stations.push({
+      id: `aws-${item.stationId}`,
+      rawId: item.stationId,
+      name: cleanAwsName(fullName),
+      fullName,
+      lat: Number(lat.toFixed(4)),
+      lon: Number(lon.toFixed(4)),
+      local: `${dd}.${mm}.${yy} ${hm}`,
+      iso: dtRaw,
+      T: Number(tVal.toFixed(1)),
+      rh,
+      wspd,
+      wdir,
+      wdeg: item.windDirectionDegree ?? null,
+      precip,
+      vis,
+    });
+  }
+  stations.sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+
+  const resp = jsonResponse(
+    { ok: true, source: 'meteo.kg (ЦСДН Кыргызгидромет)', updatedLocal: fmtLocal(nowMs, 6), count: stations.length, stations },
+    200,
+    { 'Cache-Control': force ? 'no-store' : 'public, max-age=60' }
+  );
+  if (cache && stations.length > 0) {
+    try { await cache.put(cacheKey, resp.clone()); } catch (_) { /* ignore */ }
+  }
+  return resp;
+}
+
 async function triggerGitHubUpdate(env) {
   if (!env || !env.GH_TOKEN) return;
   await fetch(`https://api.github.com/repos/${GH_REPO}/actions/workflows/${GH_WORKFLOW}/dispatches`, {
@@ -391,7 +488,14 @@ export default {
         return jsonResponse({ ok: false, error: String(err) }, 502);
       }
     }
-    return jsonResponse({ ok: false, error: 'Use /live?station=36948 or /live-all?batch=1' }, 404);
+    if (url.pathname === '/aws') {
+      try {
+        return await handleAws(url);
+      } catch (err) {
+        return jsonResponse({ ok: false, error: String(err) }, 502);
+      }
+    }
+    return jsonResponse({ ok: false, error: 'Use /live?station=36948, /live-all?batch=1, or /aws' }, 404);
   },
 
   async scheduled(event, env, ctx) {

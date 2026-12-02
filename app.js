@@ -26,6 +26,7 @@
 
   const state = {
     catalog: null,
+    awsData: null,
     stationId: null,
     climateCache: {},
     indexCache: {},
@@ -34,6 +35,7 @@
     climate: null,
     index: null,
     currentKey: null,
+    viewMode: 'station', // 'station' | 'map'
     currentTab: 'monitor',
     normPeriod: localStorage.getItem('kg-norm') || '1991-2020',
     theme: document.documentElement.getAttribute('data-theme') || 'light',
@@ -47,6 +49,7 @@
     lastEnriched: null,
     lastDoc: null,
     lastArchive: null,
+    mapLayer: 'all', // 'all' | 'wmo' | 'aws'
     mapRegion: 'all',
     mapInstance: null,
     mapTileLayer: null,
@@ -60,7 +63,15 @@
     { key: 'Жамбыл (юг)', label: 'Жамбылская область (юг), Казахстан', short: 'Жамбыл (юг)' },
     { key: 'Алматы и область', label: 'Алматы и Алматинская область, Казахстан', short: 'Алматы и обл.' },
   ];
-  const MAJOR_MAP_IDS = new Set(['36948', '38353', '36870', '38345', '38341', '36934', '36927', '36982', '36821', '36953']);
+  const MAP_REGION_BOUNDS = {
+    'Иссык-Куль': [[41.75, 76.0], [42.90, 79.15]],
+    'Бишкек и Чуй': [[42.05, 73.65], [43.25, 75.45]],
+    'Талас': [[42.30, 71.0], [42.75, 72.45]],
+    'Жамбыл (юг)': [[42.75, 71.1], [43.80, 75.1]],
+    'Алматы и область': [[42.65, 75.7], [44.95, 80.35]],
+    'Юг и Нарын': [[39.40, 69.5], [42.05, 76.6]],
+  };
+  const MAJOR_MAP_IDS = new Set(['36948', '38353', '36870', '38345', '38341', '36934', '36927', '36982', '36821', '36953', 'aws-109', 'aws-20', 'aws-106', 'aws-111', 'aws-19']);
 
   const $ = (id) => document.getElementById(id);
 
@@ -69,28 +80,28 @@
   function chartPalette() {
     if (isDark()) {
       return {
-        bgTop: '#0d1a2f', bgBot: '#091324', plot: '#0b1628',
-        border: '#1f3554', grid: '#172944', zero: '#4d6f9a',
-        vgrid: '#112038', axisText: '#8ba2bf', zeroText: '#e2ecf8',
-        red: '#fb7185', green: '#34d399', blue: '#60a5fa',
-        normRed: 'rgba(251, 113, 133, 0.45)', normGreen: 'rgba(52, 211, 153, 0.45)', normBlue: 'rgba(96, 165, 250, 0.45)',
-        bandTop: '#fb7185', bandMid: '#34d399', bandBot: '#60a5fa', bandOp: '0.16',
+        bgTop: '#131921', bgBot: '#10151c', plot: '#0d1218',
+        border: '#252f3d', grid: '#1c2430', zero: '#4b5c73',
+        vgrid: '#151c26', axisText: '#8494a7', zeroText: '#edf2f7',
+        red: '#f87171', green: '#34d399', blue: '#60a5fa',
+        normRed: 'rgba(248, 113, 113, 0.42)', normGreen: 'rgba(52, 211, 153, 0.42)', normBlue: 'rgba(96, 165, 250, 0.42)',
+        bandTop: '#f87171', bandMid: '#34d399', bandBot: '#60a5fa', bandOp: '0.14',
         precip: '#38bdf8', precipSnow: '#7dd3fc', precipText: '#93c5fd',
-        gapFill: '#12223b', gapText: '#647d9e',
-        guide: '#38bdf8', dotStroke: '#0b1628',
-        barBg: '#1d3b66', barStroke: '#38bdf8',
+        gapFill: '#161e29', gapText: '#64748b',
+        guide: '#58a6ff', dotStroke: '#0d1218',
+        barBg: '#1e3a5f', barStroke: '#38bdf8',
       };
     }
     return {
-      bgTop: '#f4f9ff', bgBot: '#eaf3fc', plot: '#ffffff',
-      border: '#c7d6e8', grid: '#e6eef7', zero: '#7c94b0',
-      vgrid: '#f3f7fb', axisText: '#60738b', zeroText: '#0f1b2d',
-      red: '#cf2428', green: '#0f7c44', blue: '#1659c7',
-      normRed: '#f29b9b', normGreen: '#5cd18c', normBlue: '#74b7fa',
-      bandTop: '#cf2428', bandMid: '#0f7c44', bandBot: '#1659c7', bandOp: '0.10',
-      precip: '#2576e8', precipSnow: '#0284c7', precipText: '#1e40af',
+      bgTop: '#f8fafc', bgBot: '#f3f6fa', plot: '#ffffff',
+      border: '#d5dde7', grid: '#ebf0f5', zero: '#8596aa',
+      vgrid: '#f4f7fa', axisText: '#64748b', zeroText: '#0d1520',
+      red: '#dc2626', green: '#15803d', blue: '#1d4ed8',
+      normRed: '#fca5a5', normGreen: '#6ee7b7', normBlue: '#93c5fd',
+      bandTop: '#dc2626', bandMid: '#15803d', bandBot: '#1d4ed8', bandOp: '0.09',
+      precip: '#2563eb', precipSnow: '#0284c7', precipText: '#1e40af',
       gapFill: '#f1f5f9', gapText: '#94a3b8',
-      guide: '#134a7d', dotStroke: '#ffffff',
+      guide: '#13538a', dotStroke: '#ffffff',
       barBg: '#bfdbfe', barStroke: '#60a5fa',
     };
   }
@@ -133,45 +144,33 @@
     return el;
   }
 
-  function positionGlider(containerId, gliderId, activeSelector) {
-    const box = $(containerId);
-    const glider = $(gliderId);
-    if (!box || !glider) return;
-    const active = box.querySelector(activeSelector);
-    if (!active) return;
-    glider.style.width = `${active.offsetWidth}px`;
-    glider.style.transform = `translateX(${active.offsetLeft - 3}px)`;
-  }
-
-  function updateAllGliders() {
-    positionGlider('mainTabs', 'tabGlider', '.tab.active');
-    positionGlider('normSeg', 'segGlider', '.seg-btn.active');
-  }
-
-  const TEMP_STOPS = [
-    [-24, [88, 28, 135]],   // полярный фиолет
-    [-16, [49, 46, 129]],   // арктический индиго
-    [-10, [30, 64, 175]],   // крепкий мороз
-    [ -5, [37, 99, 235]],   // мороз
-    [ -1, [2, 132, 199]],   // лёгкий минус
-    [  2, [8, 145, 178]],   // около нуля (бирюза)
-    [  6, [13, 148, 136]],  // прохладно (морская волна)
-    [ 10, [22, 163, 74]],   // свежо (изумруд)
-    [ 15, [101, 163, 13]],  // приятно тепло (лайм)
-    [ 20, [202, 138, 4]],   // тепло (янтарное золото)
-    [ 25, [234, 88, 12]],   // жарко (оранжевый)
-    [ 31, [220, 38, 38]],   // зной (алый)
-    [ 38, [153, 27, 27]],   // экстремальная жара
+  // Sharp chromatic freezing break at 0.0°C:
+  // Any T < 0°C stays strictly in cool violet -> indigo -> royal blue -> icy sky blue.
+  // Any T >= 0°C jumps cleanly into fresh emerald green -> meadow -> lime -> amber -> orange -> crimson.
+  const TEMP_STOPS_NEG = [
+    [-24, [76, 29, 149]],   // #4c1d95 полярный фиолет
+    [-16, [49, 46, 129]],   // #312e81 арктический индиго
+    [-10, [30, 64, 175]],   // #1e40af крепкий мороз
+    [ -4, [37, 99, 235]],   // #2563eb мороз (синий)
+    [  0, [2, 132, 199]],   // #0284c7 лёгкий минус (ледяной голубой)
+  ];
+  const TEMP_STOPS_POS = [
+    [  0, [16, 185, 129]],  // #10b981 слабый плюс (свежий изумруд)
+    [  5, [22, 163, 74]],   // #16a34a прохладно-свежо (зелёный)
+    [ 11, [101, 163, 13]],  // #65a30d приятно тепло (салатовый)
+    [ 17, [202, 138, 4]],   // #ca8a04 тепло (янтарь)
+    [ 23, [234, 88, 12]],   // #ea580c жарко (оранжевый)
+    [ 30, [220, 38, 38]],   // #dc2626 зной (алый)
+    [ 37, [153, 27, 27]],   // #991b1b экстремальная жара
   ];
 
-  function tempRgb(t) {
-    if (t === null || t === undefined || Number.isNaN(t)) return [100, 116, 139];
-    if (t <= TEMP_STOPS[0][0]) return TEMP_STOPS[0][1];
-    const last = TEMP_STOPS[TEMP_STOPS.length - 1];
+  function interpStops(t, stops) {
+    if (t <= stops[0][0]) return stops[0][1];
+    const last = stops[stops.length - 1];
     if (t >= last[0]) return last[1];
-    for (let i = 0; i < TEMP_STOPS.length - 1; i++) {
-      const [t0, c0] = TEMP_STOPS[i];
-      const [t1, c1] = TEMP_STOPS[i + 1];
+    for (let i = 0; i < stops.length - 1; i++) {
+      const [t0, c0] = stops[i];
+      const [t1, c1] = stops[i + 1];
       if (t >= t0 && t <= t1) {
         const f = (t - t0) / (t1 - t0);
         return [
@@ -181,7 +180,12 @@
         ];
       }
     }
-    return [100, 116, 139];
+    return stops[stops.length - 1][1];
+  }
+
+  function tempRgb(t) {
+    if (t === null || t === undefined || Number.isNaN(t)) return [100, 116, 139];
+    return t < 0 ? interpStops(t, TEMP_STOPS_NEG) : interpStops(t, TEMP_STOPS_POS);
   }
 
   function tempPillBg(t) {
@@ -222,7 +226,8 @@
     document.documentElement.setAttribute('data-theme', next);
     localStorage.setItem('kg-theme', next);
     const meta = $('metaThemeColor');
-    if (meta) meta.setAttribute('content', next === 'dark' ? '#050d1c' : '#0b1f3a');
+    if (meta) meta.setAttribute('content', next === 'dark' ? '#0b0f14' : '#f4f6f9');
+    if (state.climate && state.index) renderHeroAndStations();
     if (state.lastEnriched && state.lastDoc) renderTemperatureChart(state.lastEnriched, state.lastDoc);
     if (state.mapInstance) updateMapTiles();
     if (!$('tab-archive').hidden && state.lastArchive) renderArchiveTab(state.lastArchive);
@@ -441,7 +446,19 @@
       ? ''
       : (tzOff === 5 ? ' · Казахстан' : ' · Кыргызстан');
     document.title = `Климатический монитор · ${st.name} (ВМО ${st.id})`;
-    $('heroStationId').textContent = st.id;
+
+    $('topbarStationId').textContent = st.id;
+    $('topbarStationName').textContent = st.name;
+    const lo = state.index.latestObs;
+    const topTemp = $('topbarStationTemp');
+    if (lo && lo.T !== null) {
+      topTemp.textContent = `${fmtT(lo.T, true)}°`;
+      topTemp.style.color = tempTextColor(lo.T);
+    } else {
+      topTemp.textContent = '';
+    }
+
+    $('heroStationId').textContent = `ВМО ${st.id}`;
     $('heroRegion').textContent = `${st.region}${countrySuffix}`;
     $('heroTitle').textContent = st.name;
     $('heroCoords').innerHTML = `
@@ -452,84 +469,20 @@
       <span>осн. ${st.founded}</span>
     `;
 
-    const lo = state.index.latestObs;
     const badge = $('liveBadge');
     if (lo && lo.T !== null) {
       badge.hidden = false;
       const shortDt = lo.local.replace(/\.\d{4}\s+/, ' ');
       const wind = lo.wspd !== null ? ` · ${lo.wdir} ${lo.wspd} м/с` : '';
-      badge.innerHTML = `<span class="live-dot"></span><span>${shortDt} · <strong>${fmtT(lo.T, true)}°C</strong>${wind}</span>`;
+      badge.innerHTML = `<span class="live-dot"></span><span>${shortDt} · <strong style="color:${tempTextColor(lo.T)}">${fmtT(lo.T, true)}°C</strong>${wind}</span>`;
     } else {
       badge.hidden = true;
     }
 
     $('refreshBtn').hidden = false;
-
     $('footerSourceLink').href = `https://www.pogodaiklimat.ru/weather.php?id=${st.id}`;
     $('footerSourceLink').textContent = `pogodaiklimat.ru (ст. ${st.id})`;
     $('footerUpdated').textContent = `Обновлено: ${state.index.updatedLocal} (UTC+${tzOff})`;
-
-    // Quick station strip
-    const strip = $('stationStrip');
-    strip.innerHTML = '';
-
-    const mapBtn = document.createElement('button');
-    mapBtn.type = 'button';
-    mapBtn.dataset.stripRole = 'map';
-    mapBtn.className = 'st-chip st-chip-map' + (state.currentTab === 'map' ? ' active' : '');
-    mapBtn.innerHTML = '<span>🗺 Карта</span>';
-    mapBtn.addEventListener('click', () => switchTab('map'));
-    strip.appendChild(mapBtn);
-
-    const featuredIds = ['36948', '38353', '36870', '36934', '38345', '38341', '36927', '36869', '36911'];
-    const list = featuredIds.map((id) => state.catalog.stations.find((s) => s.id === id)).filter(Boolean);
-    if (!list.some((s) => s.id === state.stationId)) {
-      const cur = state.catalog.stations.find((s) => s.id === state.stationId);
-      if (cur) list.unshift(cur);
-    }
-
-    list.forEach((s) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.dataset.stripSid = s.id;
-      btn.className = 'st-chip' + (s.id === state.stationId && state.currentTab !== 'map' ? ' active' : '');
-      const hasT = s.latestObs && s.latestObs.T !== null;
-      const tStr = hasT ? `<span class="st-chip-t" style="color:${s.id === state.stationId && state.currentTab !== 'map' ? '#e0f2fe' : tempTextColor(s.latestObs.T)}">${fmtT(s.latestObs.T, true)}°</span>` : '';
-      btn.innerHTML = `<span>${s.name}</span>${tStr}`;
-      btn.addEventListener('click', async () => {
-        await selectStation(s.id);
-        if (state.currentTab === 'map') switchTab('monitor');
-      });
-      strip.appendChild(btn);
-    });
-
-    const more = document.createElement('button');
-    more.type = 'button';
-    more.className = 'st-chip st-chip-more';
-    more.textContent = `Все ${state.catalog.stations.length} ▾`;
-    more.addEventListener('click', openStationModal);
-    strip.appendChild(more);
-  }
-
-  function syncStripActive() {
-    const strip = $('stationStrip');
-    if (!strip) return;
-    const onMap = state.currentTab === 'map';
-    strip.querySelectorAll('.st-chip').forEach((btn) => {
-      if (btn.dataset.stripRole === 'map') {
-        btn.classList.toggle('active', onMap);
-      } else if (btn.dataset.stripSid) {
-        const isAct = !onMap && btn.dataset.stripSid === state.stationId;
-        btn.classList.toggle('active', isAct);
-        const tEl = btn.querySelector('.st-chip-t');
-        if (tEl && state.catalog) {
-          const st = state.catalog.stations.find((x) => x.id === btn.dataset.stripSid);
-          if (st && st.latestObs && st.latestObs.T !== null) {
-            tEl.style.color = isAct ? '#e0f2fe' : tempTextColor(st.latestObs.T);
-          }
-        }
-      }
-    });
   }
 
   function renderStationModalList(query = '') {
@@ -571,7 +524,7 @@
         card.addEventListener('click', async () => {
           closeStationModal();
           await selectStation(s.id);
-          if (state.currentTab === 'map') switchTab('monitor');
+          if (state.viewMode !== 'station') switchViewMode('station');
         });
         grid.appendChild(card);
       });
@@ -598,7 +551,7 @@
     $('stationPickerBtn').setAttribute('aria-expanded', 'false');
   }
 
-  /* ===================== TAB 3: INTERACTIVE STATION MAP ===================== */
+  /* ===================== FULL-FOCUS MAP (WMO + AWS METEO.KG) ===================== */
   function buildMapPopupEl(s) {
     const t = s.latestObs && s.latestObs.T !== null ? s.latestObs.T : null;
     const lo = s.latestObs;
@@ -625,6 +578,7 @@
       try {
         await selectStation(s.id);
         if (state.mapInstance) state.mapInstance.closePopup();
+        switchViewMode('station');
         await switchTab('monitor');
       } catch (err) {
         btn.disabled = false;
@@ -635,9 +589,39 @@
     return popupEl;
   }
 
+  function buildAwsPopupEl(s) {
+    const dtShort = s.local ? s.local.replace(/\.\d{4}\s+/, ' ') : '';
+    const windStr = s.wspd !== null && s.wspd !== undefined
+      ? (s.wspd === 0 ? 'штиль' : `${s.wdir ? s.wdir + ' ' : ''}${s.wspd} м/с`)
+      : '—';
+    const rhStr = s.rh !== null && s.rh !== undefined ? `${s.rh}%` : '—';
+    const prStr = s.precip !== null && s.precip !== undefined ? `${s.precip} мм` : '—';
+    const rangeStr = (s.todayMin !== undefined && s.todayMax !== undefined)
+      ? `${fmtT(s.todayMin, true)}° … ${fmtT(s.todayMax, true)}°`
+      : '—';
+
+    const popupEl = document.createElement('div');
+    popupEl.innerHTML = `
+      <div class="mp-head">
+        <span class="mp-name">${s.name}</span>
+        <span class="mp-temp" style="color:${tempTextColor(s.T)}">${fmtT(s.T, true)}°C</span>
+      </div>
+      <div class="mp-meta">АМС meteo.kg · ${s.lat.toFixed(2)}°N, ${s.lon.toFixed(2)}°E</div>
+      <div class="mp-obs">${s.fullName !== s.name ? `<div>${s.fullName}</div>` : ''}${dtShort} (UTC+6)</div>
+      <div class="mp-grid">
+        <div class="mp-stat"><span>Ветер</span><strong>${windStr}</strong></div>
+        <div class="mp-stat"><span>Влажность</span><strong>${rhStr}</strong></div>
+        <div class="mp-stat"><span>Осадки</span><strong>${prStr}</strong></div>
+        <div class="mp-stat"><span>Сегодня</span><strong>${rangeStr}</strong></div>
+      </div>
+      <div class="mp-aws-note">Автоматическая станция Кыргызгидромета${s.archiveCount ? ` · в нашем архиве: ${s.archiveCount} зам.` : ' · живые данные'}</div>
+    `;
+    return popupEl;
+  }
+
   function updateMapTiles() {
     if (!state.mapInstance || typeof L === 'undefined') return;
-    if (state.mapTileLayer) return; // OSM tiles adapt smoothly to dark theme via CSS filter
+    if (state.mapTileLayer) return;
     state.mapTileLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 17,
       minZoom: 5,
@@ -651,26 +635,43 @@
     el.classList.toggle('map-zoom-far', state.mapInstance.getZoom() <= 8);
   }
 
+  function updateMapLayerCounts() {
+    const wmoCnt = state.catalog ? state.catalog.stations.length : 0;
+    const awsCnt = state.awsData && state.awsData.stations ? state.awsData.stations.length : 0;
+    const bAll = $('layerAllBtn');
+    const bWmo = $('layerWmoBtn');
+    const bAws = $('layerAwsBtn');
+    if (bAll) bAll.textContent = `Все (${wmoCnt + awsCnt})`;
+    if (bWmo) bWmo.textContent = `ВМО (${wmoCnt})`;
+    if (bAws) bAws.textContent = `АМС meteo.kg (${awsCnt})`;
+  }
+
   function renderMapFilters() {
     const box = $('mapRegionFilters');
     if (!box || !state.catalog) return;
     box.innerHTML = '';
 
     const opts = [
-      { key: 'all', label: `Все (${state.catalog.stations.length})` },
-      ...REGION_GROUPS.map((g) => ({
-        key: g.key,
-        label: `${g.short} (${state.catalog.stations.filter((s) => s.group === g.key).length})`,
-      })),
+      { key: 'all', label: 'Вся сеть' },
+      { key: 'Иссык-Куль', label: 'Иссык-Куль' },
+      { key: 'Бишкек и Чуй', label: 'Чуй и Бишкек' },
+      { key: 'Талас', label: 'Талас' },
+      { key: 'Жамбыл (юг)', label: 'Жамбыл' },
+      { key: 'Алматы и область', label: 'Алматы' },
+      { key: 'Юг и Нарын', label: 'Юг и Нарын (АМС)' },
     ];
 
     opts.forEach((o) => {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'st-chip' + (state.mapRegion === o.key ? ' active' : '');
+      btn.className = 'map-chip' + (state.mapRegion === o.key ? ' active' : '');
       btn.textContent = o.label;
       btn.addEventListener('click', () => {
         state.mapRegion = o.key;
+        if (o.key === 'Юг и Нарын' && state.mapLayer === 'wmo') {
+          state.mapLayer = 'all';
+          document.querySelectorAll('.layer-btn').forEach((b) => b.classList.toggle('active', b.dataset.layer === 'all'));
+        }
         renderMapFilters();
         renderMapMarkers(true);
       });
@@ -680,53 +681,85 @@
 
   function renderMapMarkers(fitBounds = false) {
     if (!state.mapInstance || !state.catalog || typeof L === 'undefined') return;
+    updateMapLayerCounts();
+
     if (state.mapMarkersLayer) {
       state.mapMarkersLayer.clearLayers();
     } else {
       state.mapMarkersLayer = L.layerGroup().addTo(state.mapInstance);
     }
 
-    const list = state.mapRegion === 'all'
-      ? state.catalog.stations
-      : state.catalog.stations.filter((s) => s.group === state.mapRegion);
-
+    const showWmo = state.mapLayer === 'all' || state.mapLayer === 'wmo';
+    const showAws = state.mapLayer === 'all' || state.mapLayer === 'aws';
     const coords = [];
-    list.forEach((s) => {
-      if (typeof s.lat !== 'number' || typeof s.lon !== 'number') return;
-      coords.push([s.lat, s.lon]);
-      const t = s.latestObs && s.latestObs.T !== null ? s.latestObs.T : null;
-      const tText = t !== null ? `${fmtT(t, true)}°` : '—';
-      const active = s.id === state.stationId;
-      const major = MAJOR_MAP_IDS.has(s.id);
-      const cls = `wx-pin${major ? ' is-major' : ''}${active ? ' is-active' : ''}`;
-      const zOff = active ? 150 : (major ? 60 : 0);
 
-      const icon = L.divIcon({
-        className: 'wx-pin-wrap',
-        html: `<div class="${cls}"><span class="wx-pin-pill" style="background:${tempPillBg(t)}">${tText}</span><span class="wx-pin-name">${s.name}</span></div>`,
-        iconSize: [0, 0],
-        iconAnchor: [0, 0],
+    if (showWmo) {
+      state.catalog.stations.forEach((s) => {
+        if (typeof s.lat !== 'number' || typeof s.lon !== 'number') return;
+        if (state.mapRegion === 'all' || s.group === state.mapRegion) coords.push([s.lat, s.lon]);
+        const t = s.latestObs && s.latestObs.T !== null ? s.latestObs.T : null;
+        const tText = t !== null ? `${fmtT(t, true)}°` : '—';
+        const active = s.id === state.stationId;
+        const major = MAJOR_MAP_IDS.has(s.id);
+        const cls = `wx-pin${major ? ' is-major' : ''}${active ? ' is-active' : ''}`;
+        const zOff = active ? 160 : (major ? 70 : 10);
+
+        const icon = L.divIcon({
+          className: 'wx-pin-wrap',
+          html: `<div class="${cls}"><span class="wx-pin-pill" style="background:${tempPillBg(t)}">${tText}</span><span class="wx-pin-name">${s.name}</span></div>`,
+          iconSize: [0, 0],
+          iconAnchor: [0, 0],
+        });
+
+        const marker = L.marker([s.lat, s.lon], { icon, zIndexOffset: zOff });
+        marker.bindPopup(() => buildMapPopupEl(s), { maxWidth: 260, closeButton: true, offset: [0, -10] });
+        marker.addTo(state.mapMarkersLayer);
       });
+    }
 
-      const marker = L.marker([s.lat, s.lon], { icon, zIndexOffset: zOff });
-      // Build popup lazily on open (saves 41x upfront DOM allocations)
-      marker.bindPopup(() => buildMapPopupEl(s), { maxWidth: 260, closeButton: true, offset: [0, -10] });
-      marker.addTo(state.mapMarkersLayer);
-    });
+    if (showAws && state.awsData && Array.isArray(state.awsData.stations)) {
+      state.awsData.stations.forEach((s) => {
+        if (typeof s.lat !== 'number' || typeof s.lon !== 'number') return;
+        if (state.mapRegion === 'all' || state.mapRegion === 'Юг и Нарын') coords.push([s.lat, s.lon]);
+        const tText = s.T !== null ? `${fmtT(s.T, true)}°` : '—';
+        const major = MAJOR_MAP_IDS.has(s.id);
+        const cls = `wx-pin is-aws${major ? ' is-major' : ''}`;
+        const zOff = major ? 55 : 0;
 
-    if (fitBounds && coords.length) {
-      const b = L.latLngBounds(coords);
-      state.mapInstance.fitBounds(b, { padding: [36, 36], maxZoom: 11, animate: true });
+        const icon = L.divIcon({
+          className: 'wx-pin-wrap',
+          html: `<div class="${cls}"><span class="wx-pin-pill" style="background:${tempPillBg(s.T)}">${tText}</span><span class="wx-pin-name">${s.name}</span></div>`,
+          iconSize: [0, 0],
+          iconAnchor: [0, 0],
+        });
+
+        const marker = L.marker([s.lat, s.lon], { icon, zIndexOffset: zOff });
+        marker.bindPopup(() => buildAwsPopupEl(s), { maxWidth: 270, closeButton: true, offset: [0, -10] });
+        marker.addTo(state.mapMarkersLayer);
+      });
+    }
+
+    if (fitBounds) {
+      const preset = MAP_REGION_BOUNDS[state.mapRegion];
+      if (preset) {
+        state.mapInstance.fitBounds(preset, { padding: [30, 30], maxZoom: 11, animate: true });
+      } else if (coords.length) {
+        state.mapInstance.fitBounds(L.latLngBounds(coords), { padding: [34, 34], maxZoom: 11, animate: true });
+      }
     }
 
     const upd = $('mapUpdatedLabel');
-    if (upd && state.catalog.updatedLocal) {
-      upd.textContent = `Сводки: ${state.catalog.updatedLocal}`;
+    if (upd) {
+      const parts = [];
+      if (state.catalog.updatedLocal) parts.push(`ВМО ${state.catalog.updatedLocal.replace(/\.\d{4}\s+/, ' ')}`);
+      if (state.awsData && state.awsData.updatedLocal) parts.push(`АМС ${state.awsData.updatedLocal.replace(/\.\d{4}\s+/, ' ')}`);
+      upd.textContent = parts.join(' · ');
     }
   }
 
-  function renderMapTab() {
+  function renderMapView() {
     renderMapFilters();
+    updateMapLayerCounts();
     const el = $('stationsMap');
     if (!el) return;
     if (typeof L === 'undefined') {
@@ -737,7 +770,7 @@
     const firstInit = !state.mapInstance;
     if (firstInit) {
       state.mapInstance = L.map('stationsMap', {
-        center: [42.95, 75.5],
+        center: [42.6, 75.5],
         zoom: 7,
         zoomControl: true,
         scrollWheelZoom: true,
@@ -1915,15 +1948,25 @@
     $('chronChartWrap').onmouseleave = hideCh;
   }
 
-  /* ===================== LIVE MULTI-STATION REFRESH ===================== */
+  /* ===================== LIVE MULTI-STATION + AWS REFRESH ===================== */
+  async function loadAwsStatic(preferRemote = false) {
+    try {
+      state.awsData = await fetchJson('./data/aws/current.json', preferRemote);
+      updateMapLayerCounts();
+      if (state.mapInstance) renderMapMarkers(false);
+    } catch (_) { /* optional layer */ }
+  }
+
   async function refreshAllStationsLive(force = false) {
     const workerUrl = getLiveWorkerUrl();
     if (!workerUrl || !state.catalog) return 0;
     const qs = force ? `&force=1&_=${Date.now()}` : '';
+    const awsQs = force ? `?force=1&_=${Date.now()}` : '';
     try {
-      const [r1, r2] = await Promise.all([
+      const [r1, r2, rAws] = await Promise.all([
         fetch(`${workerUrl}/live-all?batch=1${qs}`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
         fetch(`${workerUrl}/live-all?batch=2${qs}`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+        fetch(`${workerUrl}/aws${awsQs}`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
       ]);
       const merged = {};
       let latestUpd = null;
@@ -1934,25 +1977,53 @@
         }
       }
       const updatedCount = Object.keys(merged).length;
-      if (!updatedCount) return 0;
-
-      for (const s of state.catalog.stations) {
-        if (merged[s.id]) s.latestObs = merged[s.id];
+      if (updatedCount) {
+        for (const s of state.catalog.stations) {
+          if (merged[s.id]) s.latestObs = merged[s.id];
+        }
+        if (latestUpd) state.catalog.updatedLocal = latestUpd;
+        if (state.stationId && merged[state.stationId] && state.index) {
+          state.index.latestObs = merged[state.stationId];
+        }
       }
-      if (latestUpd) state.catalog.updatedLocal = latestUpd;
-
-      if (state.stationId && merged[state.stationId] && state.index) {
-        state.index.latestObs = merged[state.stationId];
+      if (rAws && rAws.ok && Array.isArray(rAws.stations) && rAws.stations.length) {
+        // Preserve local archive counts when overlaying fresh live meteo.kg readings
+        const prevById = new Map(((state.awsData && state.awsData.stations) || []).map((x) => [x.id, x]));
+        rAws.stations.forEach((s) => {
+          const prev = prevById.get(s.id);
+          if (prev) {
+            if (prev.archiveCount) s.archiveCount = prev.archiveCount;
+            if (prev.todayMin !== undefined) s.todayMin = Math.min(prev.todayMin, s.T);
+            if (prev.todayMax !== undefined) s.todayMax = Math.max(prev.todayMax, s.T);
+          }
+        });
+        state.awsData = rAws;
       }
       if (state.climate && state.index) renderHeroAndStations();
       if (state.mapInstance) renderMapMarkers(false);
-      return updatedCount;
+      else updateMapLayerCounts();
+      return updatedCount + (rAws && rAws.count ? rAws.count : 0);
     } catch (_) {
       return 0;
     }
   }
 
   /* ===================== NAVIGATION & ORCHESTRATION ===================== */
+  function switchViewMode(mode) {
+    state.viewMode = mode;
+    document.querySelectorAll('.mode-btn').forEach((b) => {
+      const act = b.dataset.mode === mode;
+      b.classList.toggle('active', act);
+      b.setAttribute('aria-selected', String(act));
+    });
+    $('view-station').hidden = (mode !== 'station');
+    $('view-map').hidden = (mode !== 'map');
+    $('stationPickerBtn').hidden = (mode !== 'station');
+    if (mode === 'map') {
+      renderMapView();
+    }
+  }
+
   async function selectStation(sid, pushUrl = true) {
     const seq = ++stationReqSeq;
     state.stationId = sid;
@@ -1963,7 +2034,6 @@
     const key = chooseInitialKey(state.index.months);
     await selectMonthKey(key, pushUrl);
     if (seq !== stationReqSeq) return;
-    if (state.currentTab === 'map') renderMapTab();
     if (state.currentTab === 'climate') renderClimateTab();
     if (state.currentTab === 'chronicle') renderChronicleTab();
   }
@@ -1987,12 +2057,11 @@
 
   async function switchTab(target) {
     state.currentTab = target;
-    document.querySelectorAll('.tab').forEach((b) => {
+    document.querySelectorAll('.subtab').forEach((b) => {
       const active = b.dataset.tab === target;
       b.classList.toggle('active', active);
       b.setAttribute('aria-selected', String(active));
     });
-    positionGlider('mainTabs', 'tabGlider', '.tab.active');
 
     $('sharedMonthBar').hidden = !(target === 'monitor' || target === 'archive');
     document.querySelectorAll('.tab-panel').forEach((sec) => {
@@ -2004,30 +2073,40 @@
     if (target === 'archive') {
       const arch = await loadArchive(state.stationId, state.currentKey);
       renderArchiveTab(arch);
-    } else if (target === 'map') {
-      renderMapTab();
     } else if (target === 'climate') {
       renderClimateTab();
     } else if (target === 'chronicle') {
       renderChronicleTab();
     }
-    syncStripActive();
   }
 
   function setupEvents() {
+    $('brandHome').addEventListener('click', (e) => {
+      e.preventDefault();
+      switchViewMode('station');
+      switchTab('monitor');
+    });
     $('themeBtn').addEventListener('click', () => applyTheme(isDark() ? 'light' : 'dark'));
     $('stationPickerBtn').addEventListener('click', openStationModal);
     $('stationModalClose').addEventListener('click', closeStationModal);
-    $('modalOpenMapBtn').addEventListener('click', () => {
-      closeStationModal();
-      switchTab('map');
-    });
     $('stationSearchInput').addEventListener('input', (e) => renderStationModalList(e.target.value));
     $('stationModal').addEventListener('click', (e) => { if (e.target === $('stationModal')) closeStationModal(); });
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('stationModal').hidden) closeStationModal(); });
 
-    document.querySelectorAll('.tab').forEach((btn) => {
+    document.querySelectorAll('.mode-btn').forEach((btn) => {
+      btn.addEventListener('click', () => switchViewMode(btn.dataset.mode));
+    });
+
+    document.querySelectorAll('.subtab').forEach((btn) => {
       btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    });
+
+    document.querySelectorAll('.layer-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.mapLayer = btn.dataset.layer;
+        document.querySelectorAll('.layer-btn').forEach((b) => b.classList.toggle('active', b === btn));
+        renderMapMarkers(false);
+      });
     });
 
     document.querySelectorAll('.seg-btn').forEach((btn) => {
@@ -2036,14 +2115,12 @@
         state.normPeriod = btn.dataset.norm;
         localStorage.setItem('kg-norm', state.normPeriod);
         document.querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
-        positionGlider('normSeg', 'segGlider', '.seg-btn.active');
         if (state.lastDoc) renderMonitor(state.lastDoc);
         if (state.currentTab === 'climate') renderClimateTab();
         if (state.currentTab === 'chronicle') renderChronicleTab();
       });
     });
 
-    window.addEventListener('resize', updateAllGliders);
     window.addEventListener('scroll', () => dismissAllChartTips(false), { passive: true });
     document.addEventListener('pointerdown', (ev) => {
       if (!ev.target.closest('#tempChartWrap, #mobileDayCard, #dailyTableBody, #annualChartWrap, #chronChartWrap')) {
@@ -2051,15 +2128,19 @@
       }
     }, { passive: true });
 
-    $('monthForm').addEventListener('submit', (e) => {
-      e.preventDefault();
+    const onMonthDropdownChange = () => {
       const key = `${$('selectYear').value}-${pad2($('selectMonth').value)}`;
       if (state.index.months.some((m) => m.key === key)) {
         selectMonthKey(key);
       } else {
-        alert(`Данных станции ${state.stationId} за ${MONTHS_NOM[Number($('selectMonth').value) - 1]} ${$('selectYear').value} г. в архиве пока нет.`);
+        showToast(`Нет данных за ${MONTHS_NOM[Number($('selectMonth').value) - 1]} ${$('selectYear').value} г.`);
+        const [cy, cm] = state.currentKey.split('-').map(Number);
+        $('selectMonth').value = String(cm);
+        $('selectYear').value = String(cy);
       }
-    });
+    };
+    $('selectMonth').addEventListener('change', onMonthDropdownChange);
+    $('selectYear').addEventListener('change', onMonthDropdownChange);
 
     // Chart toggles
     $('toggleNormals').addEventListener('change', (e) => { state.showNormals = e.target.checked; if (state.lastEnriched) renderTemperatureChart(state.lastEnriched, state.lastDoc); });
@@ -2140,6 +2221,7 @@
         state.monthCache = {};
         state.archiveCache = {};
         state.catalog = await fetchJson('./data/stations.json', !isLocal);
+        await loadAwsStatic(!isLocal);
         await loadStationBase(state.stationId, !isLocal);
         renderHeroAndStations();
         const doc = await loadMonth(state.stationId, key, !isLocal);
@@ -2170,15 +2252,16 @@
 
   async function init() {
     setupEvents();
-    requestAnimationFrame(updateAllGliders);
-    if (document.fonts && document.fonts.ready) {
-      document.fonts.ready.then(updateAllGliders);
-    }
     try {
-      state.catalog = await fetchJson('./data/stations.json');
+      const [cat] = await Promise.all([
+        fetchJson('./data/stations.json'),
+        loadAwsStatic(false),
+      ]);
+      state.catalog = cat;
+      updateMapLayerCounts();
       const startSid = chooseInitialStation();
       await selectStation(startSid, false);
-      // Silently refresh live temperatures for ALL 41 stations in the background on every page open
+      // Silently refresh live temperatures for ALL 41 WMO + 34 AWS meteo.kg stations on page open
       if (!(location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
         refreshAllStationsLive(false);
       }

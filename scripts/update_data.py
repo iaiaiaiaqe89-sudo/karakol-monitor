@@ -89,6 +89,164 @@ def station_tz(sid):
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA_DIR = os.path.join(ROOT, 'data')
 STATIONS_DIR = os.path.join(DATA_DIR, 'stations')
+AWS_DIR = os.path.join(DATA_DIR, 'aws')
+
+# Known coordinates for the 4 meteo.kg CSDN stations that return 0,0 in API
+AWS_COORD_FIX = {
+    23: (39.893, 70.640),  # Коргон (Баткенская обл.)
+    25: (40.257, 72.128),  # Кызыл-Кия
+    22: (39.969, 69.927),  # Маргун (Лейлекский р-н)
+    33: (40.916, 73.760),  # Салам-Алик (Узгенский р-н)
+}
+
+WIND_RU_SHORT = {
+    'Северный': 'С', 'Северо-восточный': 'СВ', 'Восточный': 'В', 'Юго-восточный': 'ЮВ',
+    'Южный': 'Ю', 'Юго-западный': 'ЮЗ', 'Западный': 'З', 'Северо-западный': 'СЗ',
+}
+
+
+def clean_aws_name(raw):
+    s = (raw or '').strip()
+    s = re.sub(r'\s*\((CAE|NESA|Microstep)\)\s*', '', s, flags=re.I)
+    s = re.sub(r'^(АП\(Е\)\+МП|АП\(Е\)|АМС\s+ГП|АМС|СЛС)\s+', '', s, flags=re.I)
+    s = re.sub(r'^р\.\s*[^-]+-\s*(с\.|уроч\.)\s*', '', s, flags=re.I)
+    s = re.sub(r'\s{2,}', ' ', s).strip()
+    return s or raw
+
+
+def update_aws_meteo_kg(now_utc):
+    """Fetch live Kyrgyzhydromet CSDN AWS network (meteo.kg) & accumulate monthly archive."""
+    url = 'https://www.meteo.kg/ru/csdn/current-weather-map'
+    req = urllib.request.Request(url, headers={
+        'User-Agent': HEADERS['User-Agent'],
+        'Accept': 'application/json',
+    })
+    raw_json = None
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                raw_json = json.loads(resp.read().decode('utf-8', errors='replace'))
+            break
+        except Exception as e:
+            if attempt == 2:
+                print(f'  [warn] meteo.kg AWS fetch failed: {e}', file=sys.stderr)
+                return None
+            time.sleep(1.5 * (attempt + 1))
+
+    data_map = (raw_json or {}).get('data') or {}
+    if not isinstance(data_map, dict):
+        return None
+
+    now_local = now_utc.astimezone(UTC_OFFSET)
+    cutoff = now_local - timedelta(days=7)
+
+    hist_dir = os.path.join(AWS_DIR, 'history')
+    os.makedirs(hist_dir, exist_ok=True)
+    ym_key = now_local.strftime('%Y-%m')
+    hist_path = os.path.join(hist_dir, f'{ym_key}.json')
+    if os.path.exists(hist_path):
+        try:
+            hist_doc = json.load(open(hist_path, encoding='utf-8'))
+        except Exception:
+            hist_doc = {'month': ym_key, 'stations': {}}
+    else:
+        hist_doc = {'month': ym_key, 'stations': {}}
+
+    stations_out = []
+    for _, item in data_map.items():
+        if not isinstance(item, dict):
+            continue
+        st_id = item.get('stationId')
+        if st_id is None:
+            continue
+        t_val = parse_float(str(item.get('temperature'))) if item.get('temperature') is not None else None
+        if t_val is None or t_val < -60 or t_val > 55:
+            continue
+        t_val = round(t_val, 1)
+
+        lat = float(item.get('lat') or 0)
+        lon = float(item.get('long') or 0)
+        if (lat < 38 or lon < 68) and st_id in AWS_COORD_FIX:
+            lat, lon = AWS_COORD_FIX[st_id]
+        if lat < 38 or lon < 68:
+            continue
+
+        dt_raw = ((item.get('date') or {}).get('date') or '')[:16]
+        if len(dt_raw) < 16:
+            continue
+        try:
+            dt_obs = datetime.strptime(dt_raw, '%Y-%m-%d %H:%M').replace(tzinfo=UTC_OFFSET)
+        except ValueError:
+            continue
+        if dt_obs < cutoff:
+            continue
+
+        rh = parse_float(str(item.get('humidity'))) if item.get('humidity') is not None else None
+        if rh is not None and (rh <= 0 or rh > 100):
+            rh = None
+        wspd = parse_float(str(item.get('windSpeed'))) if item.get('windSpeed') is not None else None
+        if wspd is not None:
+            wspd = round(wspd, 1)
+        wdir_ru = item.get('windDirectionNameRu') or item.get('windDirection') or ''
+        wdir = WIND_RU_SHORT.get(wdir_ru, wdir_ru[:3] if wdir_ru else '')
+        wdeg = item.get('windDirectionDegree')
+        precip = parse_float(str(item.get('precipitation'))) if item.get('precipitation') is not None else None
+        vis = parse_float(str(item.get('visibility'))) if item.get('visibility') is not None else None
+
+        full_name = (item.get('stationName') or f'АМС {st_id}').strip()
+        short_name = clean_aws_name(full_name)
+        dt_disp = dt_obs.strftime('%d.%m.%Y %H:%M')
+
+        # Accumulate into monthly archive (deduplicated by timestamp)
+        sid_key = str(st_id)
+        s_hist = hist_doc['stations'].setdefault(sid_key, {'name': full_name, 'short': short_name, 'lat': round(lat, 4), 'lon': round(lon, 4), 'rows': []})
+        s_hist['name'] = full_name
+        s_hist['short'] = short_name
+        rows = s_hist['rows']
+        if not rows or rows[-1][0] != dt_raw:
+            if not any(r[0] == dt_raw for r in rows[-12:]):
+                rows.append([dt_raw, t_val, round(rh) if rh is not None else None, wspd, wdeg, precip])
+                rows.sort(key=lambda r: r[0])
+
+        today_prefix = now_local.strftime('%Y-%m-%d')
+        today_ts = [r[1] for r in rows if r[0].startswith(today_prefix) and r[1] is not None]
+
+        stations_out.append({
+            'id': f'aws-{st_id}',
+            'rawId': st_id,
+            'name': short_name,
+            'fullName': full_name,
+            'lat': round(lat, 4),
+            'lon': round(lon, 4),
+            'local': dt_disp,
+            'iso': dt_raw,
+            'T': t_val,
+            'rh': round(rh) if rh is not None else None,
+            'wspd': wspd,
+            'wdir': wdir,
+            'wdeg': wdeg,
+            'precip': precip,
+            'vis': vis,
+            'archiveCount': len(rows),
+            'todayMin': min(today_ts) if today_ts else t_val,
+            'todayMax': max(today_ts) if today_ts else t_val,
+        })
+
+    stations_out.sort(key=lambda x: x['name'])
+    os.makedirs(AWS_DIR, exist_ok=True)
+    cur_doc = {
+        'source': 'meteo.kg (ЦСДН Кыргызгидромет)',
+        'updatedUtc': now_utc.strftime('%Y-%m-%dT%H:%M:%SZ'),
+        'updatedLocal': now_local.strftime('%d.%m.%Y %H:%M'),
+        'count': len(stations_out),
+        'stations': stations_out,
+    }
+    with open(os.path.join(AWS_DIR, 'current.json'), 'w', encoding='utf-8') as f:
+        json.dump(cur_doc, f, ensure_ascii=False, separators=(',', ':'))
+    with open(hist_path, 'w', encoding='utf-8') as f:
+        json.dump(hist_doc, f, ensure_ascii=False, separators=(',', ':'))
+    print(f'AWS meteo.kg updated: {len(stations_out)} active stations (archive {ym_key}).')
+    return cur_doc
 
 HEADERS = {
     'User-Agent': 'Mozilla/5.0 (compatible; KGClimateMonitor/2.0; +https://github.com/)',
@@ -464,10 +622,15 @@ def main():
     parser.add_argument('--all', action='store_true', help='Backfill 2026-09 .. present for all stations')
     parser.add_argument('--station', type=str, help='Single station WMO ID (e.g. 36948)')
     parser.add_argument('--month', type=str, help='Specific month YYYY-MM')
+    parser.add_argument('--aws-only', action='store_true', help='Only update meteo.kg CSDN AWS layer & archive')
     args = parser.parse_args()
 
     now_utc = datetime.now(timezone.utc)
     now_local = now_utc.astimezone(UTC_OFFSET)
+
+    if args.aws_only:
+        update_aws_meteo_kg(now_utc)
+        return
 
     station_ids = [args.station] if args.station else [s['id'] for s in STATIONS]
 
@@ -493,6 +656,8 @@ def main():
 
     cat = rebuild_master_catalog(now_utc)
     print(f"Master catalog updated: {len(cat['stations'])} stations.")
+    if not args.station and not args.month:
+        update_aws_meteo_kg(now_utc)
 
 
 if __name__ == '__main__':

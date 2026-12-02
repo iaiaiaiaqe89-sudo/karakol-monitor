@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="theme-color" content="#0b1f3a" id="metaThemeColor">
+  <meta name="theme-color" content="#f4f6f9" id="metaThemeColor">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="Климат КР">
-  <title>Климатический монитор · Иссык-Куль, Чуй, Талас, Жамбыл, Алматы</title>
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Климат">
+  <title>Климатический монитор · Тянь-Шань и Семиречье</title>
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
@@ -21,357 +21,358 @@
       var t = localStorage.getItem('kg-theme');
       if (!t) t = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
       document.documentElement.setAttribute('data-theme', t);
+      var m = document.getElementById('metaThemeColor');
+      if (m) m.setAttribute('content', t === 'dark' ? '#0b0f14' : '#f4f6f9');
     })();
   </script>
-  <link rel="stylesheet" href="./styles.css?v=10">
+  <link rel="stylesheet" href="./styles.css?v=11">
 </head>
 <body>
-  <!-- Lightweight static ambient sky wash (zero GPU blur cost) -->
-  <div class="ambient" aria-hidden="true"></div>
-
-  <!-- Hero Observatory Header -->
-  <header class="hero">
-    <svg class="hero-mountains" viewBox="0 0 1440 220" preserveAspectRatio="none" aria-hidden="true">
-      <defs>
-        <linearGradient id="mtnGrad1" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#93c5fd" stop-opacity="0.22"/>
-          <stop offset="100%" stop-color="#93c5fd" stop-opacity="0"/>
-        </linearGradient>
-        <linearGradient id="mtnGrad2" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#ffffff" stop-opacity="0.14"/>
-          <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
-        </linearGradient>
-      </defs>
-      <path d="M0,220 L0,148 L120,104 L230,136 L380,68 L510,124 L670,48 L820,118 L980,58 L1130,114 L1290,74 L1440,132 L1440,220 Z" fill="url(#mtnGrad1)"/>
-      <path d="M0,220 L0,174 L165,126 L295,158 L460,92 L610,152 L770,84 L925,146 L1095,96 L1260,154 L1440,112 L1440,220 Z" fill="url(#mtnGrad2)"/>
-    </svg>
-
-    <div class="container hero-inner">
-      <div class="brand">
-        <div class="brand-badge" aria-hidden="true">
-          <span class="badge-k">WMO</span>
-          <span class="badge-id" id="heroStationId">36948</span>
-        </div>
-        <div class="brand-copy">
-          <div class="brand-eyebrow" id="heroRegion">Иссык-Кульская область · Кыргызстан</div>
-          <div class="brand-title-row">
-            <button type="button" id="stationPickerBtn" class="station-trigger" aria-haspopup="dialog" aria-expanded="false">
-              <span id="heroTitle">Каракол</span>
-              <svg class="chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
-            </button>
-          </div>
-          <div class="brand-coords" id="heroCoords">
-            <span>42.50° N, 78.40° E</span>
-            <span class="sep-dot">·</span>
-            <span>1718 м</span>
-          </div>
+  <!-- Sticky Top App Bar (Single clean navigation level) -->
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="topbar-left">
+        <a href="./" class="brand-mark" id="brandHome" aria-label="Климатический монитор">
+          <span class="brand-dot" aria-hidden="true"></span>
+          <span class="brand-text">Климат</span>
+        </a>
+        <div class="mode-switch" role="tablist" aria-label="Режим работы">
+          <button type="button" class="mode-btn active" data-mode="station" role="tab" aria-selected="true">Станция</button>
+          <button type="button" class="mode-btn" data-mode="map" role="tab" aria-selected="false">Карта</button>
         </div>
       </div>
 
-      <div class="hero-actions">
-        <div id="liveBadge" class="live-glass" hidden></div>
-        <button id="refreshBtn" class="btn-glass" type="button" title="Проверить и загрузить свежие данные" aria-label="Обновить данные">
+      <button type="button" id="stationPickerBtn" class="station-pill" aria-haspopup="dialog" aria-expanded="false" title="Выбрать метеостанцию">
+        <span class="sp-code" id="topbarStationId">36948</span>
+        <span class="sp-name" id="topbarStationName">Каракол</span>
+        <span class="sp-temp" id="topbarStationTemp"></span>
+        <svg class="sp-chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+      </button>
+
+      <div class="topbar-actions">
+        <button id="refreshBtn" class="btn-tool" type="button" title="Обновить данные всех станций" aria-label="Обновить данные">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
           <span class="btn-refresh-label">Обновить</span>
         </button>
-        <button id="themeBtn" class="btn-icon-glass" type="button" aria-label="Переключить тему" title="Светлая / тёмная тема">
-          <svg class="ico-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
-          <svg class="ico-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        <button id="themeBtn" class="btn-icon" type="button" aria-label="Переключить тему" title="Светлая / тёмная тема">
+          <svg class="ico-sun" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          <svg class="ico-moon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
         </button>
       </div>
     </div>
   </header>
 
-  <!-- Sticky Frosted Glass Sub-Navigation -->
-  <nav class="subnav" aria-label="Разделы монитора">
-    <div class="container subnav-inner">
-      <div class="tabs" id="mainTabs" role="tablist">
-        <div class="tab-glider" id="tabGlider" aria-hidden="true"></div>
-        <button class="tab active" data-tab="monitor" role="tab" aria-selected="true">Монитор</button>
-        <button class="tab" data-tab="archive" role="tab" aria-selected="false">Архив</button>
-        <button class="tab" data-tab="map" role="tab" aria-selected="false">Карта</button>
-        <button class="tab" data-tab="climate" role="tab" aria-selected="false">Климат</button>
-        <button class="tab" data-tab="chronicle" role="tab" aria-selected="false">Летопись</button>
-      </div>
-      <div class="norm-switch" title="Период расчёта климатической нормы">
-        <span class="norm-label">Норма</span>
-        <div class="seg" id="normSeg" role="group" aria-label="Базовый период нормы">
-          <div class="seg-glider" id="segGlider" aria-hidden="true"></div>
-          <button type="button" class="seg-btn active" data-norm="1961-1990">1961–1990</button>
-          <button type="button" class="seg-btn" data-norm="1991-2020">1991–2020</button>
-        </div>
-      </div>
-    </div>
-  </nav>
-
   <main class="container main">
-    <!-- Quick Station Strip (desktop & easy swipe on mobile) -->
-    <div id="stationStrip" class="station-strip" aria-label="Быстрый выбор станции"></div>
+    <!-- ==================== VIEW 1: STATION WORKSPACE ==================== -->
+    <div id="view-station">
+      <!-- Clean Swiss-Editorial Station Masthead -->
+      <section class="masthead">
+        <div class="masthead-left">
+          <div class="masthead-eyebrow">
+            <span class="wmo-tag" id="heroStationId">ВМО 36948</span>
+            <span id="heroRegion">Иссык-Кульская область · Кыргызстан</span>
+          </div>
+          <div class="masthead-title-row">
+            <h1 id="heroTitle" class="masthead-name">Каракол</h1>
+            <div id="liveBadge" class="live-pill" hidden></div>
+          </div>
+          <div class="masthead-meta" id="heroCoords">
+            <span>42.50° N, 78.40° E</span>
+            <span class="sep-dot">·</span>
+            <span>1718 м н.у.м.</span>
+            <span class="sep-dot">·</span>
+            <span>осн. 1881</span>
+          </div>
+        </div>
+        <div class="masthead-right">
+          <div class="norm-switch" title="Период расчёта климатической нормы">
+            <span class="norm-label">Норма</span>
+            <div class="seg" id="normSeg" role="group" aria-label="Базовый период нормы">
+              <button type="button" class="seg-btn" data-norm="1961-1990">61–90</button>
+              <button type="button" class="seg-btn active" data-norm="1991-2020">91–20</button>
+            </div>
+          </div>
+        </div>
+      </section>
 
-    <!-- Shared Month Controls (visible on Monitor & Archive tabs) -->
-    <div id="sharedMonthBar" class="month-bar">
-      <div id="monthPills" class="month-pills"></div>
-      <form id="monthForm" class="month-select-form">
-        <div class="select-wrap">
-          <select id="selectMonth" aria-label="Месяц"></select>
+      <!-- Clean Underline Station Sub-Tabs -->
+      <nav class="subtabs" id="mainTabs" role="tablist" aria-label="Разделы станции">
+        <button class="subtab active" data-tab="monitor" role="tab" aria-selected="true">Монитор</button>
+        <button class="subtab" data-tab="archive" role="tab" aria-selected="false">Архив</button>
+        <button class="subtab" data-tab="climate" role="tab" aria-selected="false">Климат</button>
+        <button class="subtab" data-tab="chronicle" role="tab" aria-selected="false">Летопись</button>
+      </nav>
+
+      <!-- Shared Month Bar (Monitor & Archive only, instant-switch selects) -->
+      <div id="sharedMonthBar" class="month-bar">
+        <div id="monthPills" class="month-pills"></div>
+        <div class="month-selects">
+          <div class="select-wrap">
+            <select id="selectMonth" aria-label="Месяц"></select>
+          </div>
+          <div class="select-wrap">
+            <select id="selectYear" aria-label="Год"></select>
+          </div>
         </div>
-        <div class="select-wrap">
-          <select id="selectYear" aria-label="Год"></select>
+      </div>
+
+      <!-- TAB 1: MONTHLY MONITOR -->
+      <section id="tab-monitor" class="tab-panel active">
+        <div class="section-head">
+          <h2 id="monitorTitle" class="page-title">Погода в Караколе</h2>
+          <p id="monitorSubtitle" class="page-lead"></p>
         </div>
-        <button type="submit" class="btn-primary">Открыть</button>
-      </form>
+
+        <div id="kpiGrid" class="telemetry-strip"></div>
+
+        <div id="summaryProse" class="panel summary-prose"></div>
+
+        <section class="panel chart-card">
+          <div class="card-head">
+            <div>
+              <h3 id="chartTitle" class="section-title">Ход температуры и осадков</h3>
+              <div class="card-sub">Наведите или коснитесь дня для подробной сводки</div>
+            </div>
+            <div class="chart-toggles">
+              <label class="chip-toggle"><input type="checkbox" id="toggleNormals" checked><span>Нормы</span></label>
+              <label class="chip-toggle"><input type="checkbox" id="toggleRecords" checked><span>Рекорды</span></label>
+              <label class="chip-toggle"><input type="checkbox" id="togglePrecip" checked><span>Осадки</span></label>
+            </div>
+          </div>
+          <div class="chart-wrap" id="tempChartWrap">
+            <svg id="tempChart" class="chart-svg" role="img" aria-label="График хода температуры воздуха"></svg>
+            <div id="chartTooltip" class="chart-tooltip" hidden></div>
+          </div>
+          <div id="mobileDayCard" class="day-inspector" hidden></div>
+          <div class="legend">
+            <span class="leg"><i class="sw sw-line sw-red"></i>Максимум</span>
+            <span class="leg"><i class="sw sw-line sw-green"></i>Средняя</span>
+            <span class="leg"><i class="sw sw-line sw-blue"></i>Минимум</span>
+            <span class="leg"><i class="sw sw-thin sw-norm"></i>Суточная норма</span>
+            <span class="leg"><i class="sw sw-dia sw-red"></i>Рекорд макс</span>
+            <span class="leg"><i class="sw sw-dia sw-blue"></i>Рекорд мин</span>
+            <span class="leg"><i class="sw sw-bar"></i>Осадки, мм</span>
+          </div>
+        </section>
+
+        <section class="panel table-card">
+          <div class="card-head">
+            <div>
+              <h3 class="section-title">Посуточные данные</h3>
+              <div class="card-sub">Метеорологические сутки: 18:00 UTC пред. дня — 15:00 UTC</div>
+            </div>
+            <span id="tableMeta" class="meta-pill"></span>
+          </div>
+          <div class="table-scroll">
+            <table class="monitor-table" id="dailyTable">
+              <thead>
+                <tr>
+                  <th rowspan="2" class="col-day">Дата</th>
+                  <th colspan="4">Температура воздуха, °C</th>
+                  <th rowspan="2" class="col-precip">Осадки, мм</th>
+                </tr>
+                <tr>
+                  <th class="c-blue">Мин</th>
+                  <th class="c-green">Средн.</th>
+                  <th class="c-red">Макс</th>
+                  <th>Откл. от нормы</th>
+                </tr>
+              </thead>
+              <tbody id="dailyTableBody"></tbody>
+              <tfoot id="dailyTableFoot"></tfoot>
+            </table>
+          </div>
+        </section>
+
+        <section class="panel notes-card">
+          <div class="card-head">
+            <h3 class="section-title">Пояснения и источники</h3>
+            <span class="meta-pill" id="notesStationPill">ВМО 36948</span>
+          </div>
+          <ul id="notesList" class="notes-list"></ul>
+        </section>
+      </section>
+
+      <!-- TAB 2: 3-HOURLY SYNOPTIC ARCHIVE -->
+      <section id="tab-archive" class="tab-panel" hidden>
+        <div class="section-head">
+          <h2 id="archiveTitle" class="page-title">Архив погоды</h2>
+          <p id="archiveSubtitle" class="page-lead"></p>
+        </div>
+
+        <div id="archiveKpiGrid" class="telemetry-strip"></div>
+
+        <section class="panel table-card">
+          <div class="card-head archive-controls">
+            <div class="arch-filter-group">
+              <div class="select-wrap">
+                <select id="archiveDayFilter" aria-label="Фильтр по дню"></select>
+              </div>
+              <div class="seg" role="group" aria-label="Часовой пояс">
+                <button type="button" class="arch-btn active" id="archiveTzLocalBtn" data-tz="local">Бишкек +6</button>
+                <button type="button" class="arch-btn" data-tz="utc">UTC</button>
+              </div>
+              <button type="button" id="archiveOrderBtn" class="btn-subtle">Сначала новые ↓</button>
+            </div>
+            <span id="archiveMeta" class="meta-pill"></span>
+          </div>
+          <div class="table-scroll archive-scroll">
+            <table class="archive-table" id="archiveTable">
+              <thead>
+                <tr>
+                  <th class="sticky-col">Дата, время</th>
+                  <th>Ветер</th>
+                  <th>Т, °C</th>
+                  <th>Тd</th>
+                  <th>Влажн.</th>
+                  <th>Облачность и явления</th>
+                  <th>Po, гПа</th>
+                  <th>Мин / Макс</th>
+                  <th>Осадки</th>
+                  <th>Снег</th>
+                </tr>
+              </thead>
+              <tbody id="archiveTableBody"></tbody>
+            </table>
+          </div>
+        </section>
+      </section>
+
+      <!-- TAB 3: CLIMATE REFERENCE -->
+      <section id="tab-climate" class="tab-panel" hidden>
+        <div class="section-head">
+          <h2 id="climateTitle" class="page-title">Климатические таблицы</h2>
+          <p id="climateLead" class="page-lead"></p>
+        </div>
+
+        <section class="panel chart-card">
+          <div class="card-head">
+            <h3 class="section-title">Годовой ход температуры и осадков</h3>
+            <span id="annualNormLabel" class="meta-pill"></span>
+          </div>
+          <div class="chart-wrap" id="annualChartWrap">
+            <svg id="annualChart" class="chart-svg" role="img" aria-label="Годовой ход климата"></svg>
+            <div id="annualTooltip" class="chart-tooltip" hidden></div>
+          </div>
+        </section>
+
+        <section class="panel table-card">
+          <div class="card-head">
+            <h3 class="section-title">Температура воздуха, °C</h3>
+            <span class="meta-pill" id="climTempMeta">Нормы и экстремумы</span>
+          </div>
+          <div class="table-scroll">
+            <table class="climate-table" id="climateTempTable"></table>
+          </div>
+        </section>
+
+        <section class="panel table-card">
+          <div class="card-head">
+            <h3 class="section-title">Осадки, мм</h3>
+            <span class="meta-pill" id="climPrecipMeta">Месячные суммы и экстремумы</span>
+          </div>
+          <div class="table-scroll">
+            <table class="climate-table" id="climatePrecipTable"></table>
+          </div>
+        </section>
+      </section>
+
+      <!-- TAB 4: HISTORICAL CHRONICLE -->
+      <section id="tab-chronicle" class="tab-panel" hidden>
+        <div class="chron-head">
+          <div class="section-head">
+            <h2 id="chronTitle" class="page-title">Летопись погоды</h2>
+            <p id="chronLead" class="page-lead"></p>
+          </div>
+          <div class="select-wrap">
+            <select id="chronMonthSelect" class="chron-select" aria-label="Месяц летописи"></select>
+          </div>
+        </div>
+
+        <section class="panel chart-card">
+          <div class="card-head">
+            <h3 id="chronChartTitle" class="section-title">Средняя температура месяца по годам</h3>
+            <span id="chronStats" class="meta-pill"></span>
+          </div>
+          <div class="chart-wrap" id="chronChartWrap">
+            <svg id="chronChart" class="chart-svg" role="img" aria-label="История температур по годам"></svg>
+            <div id="chronTooltip" class="chart-tooltip" hidden></div>
+          </div>
+        </section>
+
+        <div class="rank-grid">
+          <section class="panel table-card">
+            <div class="card-head">
+              <h3 class="section-title">Самые тёплые годы</h3>
+              <span class="meta-pill meta-red">Топ-12</span>
+            </div>
+            <div class="table-scroll">
+              <table class="mini-table" id="rankWarmTable"></table>
+            </div>
+          </section>
+          <section class="panel table-card">
+            <div class="card-head">
+              <h3 class="section-title">Самые холодные годы</h3>
+              <span class="meta-pill meta-blue">Топ-12</span>
+            </div>
+            <div class="table-scroll">
+              <table class="mini-table" id="rankColdTable"></table>
+            </div>
+          </section>
+        </div>
+      </section>
     </div>
 
-    <!-- ==================== TAB 1: MONTHLY MONITOR ==================== -->
-    <section id="tab-monitor" class="tab-panel active">
-      <div class="title-block">
-        <h1 id="monitorTitle" class="page-title">Погода в Караколе. Температура воздуха и осадки.</h1>
-        <p id="monitorSubtitle" class="page-lead"></p>
+    <!-- ==================== VIEW 2: FULL-FOCUS LIVE MAP ==================== -->
+    <section id="view-map" class="map-view" hidden>
+      <div class="map-toolbar">
+        <div class="seg map-layer-seg" id="mapLayerSeg" role="group" aria-label="Слои метеостанций">
+          <button type="button" class="layer-btn active" data-layer="all" id="layerAllBtn">Все</button>
+          <button type="button" class="layer-btn" data-layer="wmo" id="layerWmoBtn">ВМО (41)</button>
+          <button type="button" class="layer-btn" data-layer="aws" id="layerAwsBtn">АМС meteo.kg</button>
+        </div>
+        <div id="mapRegionFilters" class="map-filters" role="group" aria-label="Быстрый переход к региону"></div>
       </div>
 
-      <div id="kpiGrid" class="kpi-grid"></div>
-
-      <div id="summaryProse" class="glass-card summary-prose"></div>
-
-      <section class="glass-card chart-card">
-        <div class="card-head">
-          <div>
-            <h2 id="chartTitle" class="section-title">Ход температуры и осадков</h2>
-            <div class="card-sub">Наведите или коснитесь дня для подробной сводки</div>
-          </div>
-          <div class="chart-toggles">
-            <label class="chip-toggle"><input type="checkbox" id="toggleNormals" checked><span>Нормы</span></label>
-            <label class="chip-toggle"><input type="checkbox" id="toggleRecords" checked><span>Рекорды</span></label>
-            <label class="chip-toggle"><input type="checkbox" id="togglePrecip" checked><span>Осадки</span></label>
-          </div>
-        </div>
-        <div class="chart-wrap" id="tempChartWrap">
-          <svg id="tempChart" class="chart-svg" role="img" aria-label="График хода температуры воздуха"></svg>
-          <div id="chartTooltip" class="chart-tooltip" hidden></div>
-        </div>
-        <div id="mobileDayCard" class="day-inspector" hidden></div>
-        <div class="legend">
-          <span class="leg"><i class="sw sw-line sw-red"></i>Максимум</span>
-          <span class="leg"><i class="sw sw-line sw-green"></i>Средняя</span>
-          <span class="leg"><i class="sw sw-line sw-blue"></i>Минимум</span>
-          <span class="leg"><i class="sw sw-thin sw-norm"></i>Суточная норма</span>
-          <span class="leg"><i class="sw sw-dia sw-red"></i>Рекорд макс</span>
-          <span class="leg"><i class="sw sw-dia sw-blue"></i>Рекорд мин</span>
-          <span class="leg"><i class="sw sw-bar"></i>Осадки, мм</span>
-        </div>
-      </section>
-
-      <section class="glass-card table-card">
-        <div class="card-head">
-          <div>
-            <h2 class="section-title">Посуточные данные</h2>
-            <div class="card-sub">Метеорологические сутки UTC+6 (18:00 UTC пред. дня — 15:00 UTC)</div>
-          </div>
-          <span id="tableMeta" class="meta-pill"></span>
-        </div>
-        <div class="table-scroll">
-          <table class="monitor-table" id="dailyTable">
-            <thead>
-              <tr>
-                <th rowspan="2" class="col-day">Дата</th>
-                <th colspan="4">Температура воздуха, °C</th>
-                <th rowspan="2" class="col-precip">Осадки, мм</th>
-              </tr>
-              <tr>
-                <th class="c-blue">Мин</th>
-                <th class="c-green">Средн.</th>
-                <th class="c-red">Макс</th>
-                <th>Откл. от нормы</th>
-              </tr>
-            </thead>
-            <tbody id="dailyTableBody"></tbody>
-            <tfoot id="dailyTableFoot"></tfoot>
-          </table>
-        </div>
-      </section>
-
-      <section class="glass-card notes-card">
-        <div class="card-head">
-          <h2 class="section-title">Пояснения и источники данных</h2>
-          <span class="meta-pill" id="notesStationPill">ВМО 36948</span>
-        </div>
-        <ul id="notesList" class="notes-list"></ul>
-      </section>
-    </section>
-
-    <!-- ==================== TAB 2: 3-HOURLY SYNOPTIC ARCHIVE ==================== -->
-    <section id="tab-archive" class="tab-panel" hidden>
-      <div class="title-block">
-        <h1 id="archiveTitle" class="page-title">Архив погоды</h1>
-        <p id="archiveSubtitle" class="page-lead"></p>
-      </div>
-
-      <div id="archiveKpiGrid" class="kpi-grid"></div>
-
-      <section class="glass-card table-card">
-        <div class="card-head archive-controls">
-          <div class="arch-filter-group">
-            <div class="select-wrap">
-              <select id="archiveDayFilter" aria-label="Фильтр по дню"></select>
-            </div>
-            <div class="arch-seg" role="group" aria-label="Часовой пояс">
-              <button type="button" class="arch-btn active" id="archiveTzLocalBtn" data-tz="local">Бишкек +6</button>
-              <button type="button" class="arch-btn" data-tz="utc">UTC</button>
-            </div>
-            <button type="button" id="archiveOrderBtn" class="btn-subtle">Сначала новые ↓</button>
-          </div>
-          <span id="archiveMeta" class="meta-pill"></span>
-        </div>
-        <div class="table-scroll archive-scroll">
-          <table class="archive-table" id="archiveTable">
-            <thead>
-              <tr>
-                <th class="sticky-col">Дата, время</th>
-                <th>Ветер</th>
-                <th>Т, °C</th>
-                <th>Тd</th>
-                <th>Влажн.</th>
-                <th>Облачность и явления</th>
-                <th>Po, гПа</th>
-                <th>Мин / Макс</th>
-                <th>Осадки</th>
-                <th>Снег</th>
-              </tr>
-            </thead>
-            <tbody id="archiveTableBody"></tbody>
-          </table>
-        </div>
-      </section>
-    </section>
-
-    <!-- ==================== TAB 3: INTERACTIVE STATION MAP ==================== -->
-    <section id="tab-map" class="tab-panel" hidden>
-      <div class="title-block">
-        <h1 class="page-title">Карта метеостанций</h1>
-        <p id="mapSubtitle" class="page-lead">Оперативные температуры по 41 станции Кыргызстана и Казахстана · коснитесь метки для открытия монитора</p>
-      </div>
-
-      <div id="mapRegionFilters" class="map-filters" role="group" aria-label="Фильтр по региону"></div>
-
-      <section class="glass-card map-card">
+      <section class="panel map-card">
         <div id="stationsMap" class="stations-map" role="region" aria-label="Интерактивная карта метеостанций"></div>
         <div class="map-legend">
-          <div class="thermal-scale" aria-label="Температурная шкала">
-            <div class="thermal-bar"></div>
+          <div class="thermal-scale" aria-label="Температурная шкала с разделением по 0°C">
+            <div class="thermal-bar-wrap">
+              <div class="thermal-bar"></div>
+              <div class="thermal-zero-mark" title="Граница 0°C: слева мороз (синяя зона), справа плюс (зелёная и тёплая зона)"></div>
+            </div>
             <div class="thermal-ticks">
-              <span>&minus;20°</span>
-              <span>&minus;10°</span>
-              <span>0°</span>
-              <span>+10°</span>
-              <span>+20°</span>
-              <span>+35°</span>
+              <span>&minus;24°</span>
+              <span>&minus;12°</span>
+              <span class="tick-zero">0°</span>
+              <span>+12°</span>
+              <span>+24°</span>
+              <span>+36°</span>
             </div>
           </div>
-          <span class="map-legend-right" id="mapUpdatedLabel"></span>
-        </div>
-      </section>
-    </section>
-
-    <!-- ==================== TAB 4: CLIMATE REFERENCE ==================== -->
-    <section id="tab-climate" class="tab-panel" hidden>
-      <div class="title-block">
-        <h1 id="climateTitle" class="page-title">Климатические таблицы</h1>
-        <p id="climateLead" class="page-lead"></p>
-      </div>
-
-      <section class="glass-card chart-card">
-        <div class="card-head">
-          <h2 class="section-title">Годовой ход температуры и осадков</h2>
-          <span id="annualNormLabel" class="meta-pill"></span>
-        </div>
-        <div class="chart-wrap" id="annualChartWrap">
-          <svg id="annualChart" class="chart-svg" role="img" aria-label="Годовой ход климата"></svg>
-          <div id="annualTooltip" class="chart-tooltip" hidden></div>
-        </div>
-      </section>
-
-      <section class="glass-card table-card">
-        <div class="card-head">
-          <h2 class="section-title">Температура воздуха, °C</h2>
-          <span class="meta-pill" id="climTempMeta">Нормы и экстремумы</span>
-        </div>
-        <div class="table-scroll">
-          <table class="climate-table" id="climateTempTable"></table>
-        </div>
-      </section>
-
-      <section class="glass-card table-card">
-        <div class="card-head">
-          <h2 class="section-title">Осадки, мм</h2>
-          <span class="meta-pill" id="climPrecipMeta">Месячные суммы и экстремумы</span>
-        </div>
-        <div class="table-scroll">
-          <table class="climate-table" id="climatePrecipTable"></table>
-        </div>
-      </section>
-    </section>
-
-    <!-- ==================== TAB 4: HISTORICAL CHRONICLE ==================== -->
-    <section id="tab-chronicle" class="tab-panel" hidden>
-      <div class="chron-head">
-        <div class="title-block">
-          <h1 id="chronTitle" class="page-title">Летопись погоды</h1>
-          <p id="chronLead" class="page-lead"></p>
-        </div>
-        <div class="select-wrap">
-          <select id="chronMonthSelect" class="chron-select" aria-label="Месяц летописи"></select>
-        </div>
-      </div>
-
-      <section class="glass-card chart-card">
-        <div class="card-head">
-          <h2 id="chronChartTitle" class="section-title">Средняя температура месяца по годам</h2>
-          <span id="chronStats" class="meta-pill"></span>
-        </div>
-        <div class="chart-wrap" id="chronChartWrap">
-          <svg id="chronChart" class="chart-svg" role="img" aria-label="История температур по годам"></svg>
-          <div id="chronTooltip" class="chart-tooltip" hidden></div>
-        </div>
-      </section>
-
-      <div class="rank-grid">
-        <section class="glass-card table-card">
-          <div class="card-head">
-            <h2 class="section-title">Самые тёплые годы</h2>
-            <span class="meta-pill meta-red">Топ-12</span>
+          <div class="map-legend-meta">
+            <span class="shape-key"><i class="sk-wmo"></i>ВМО (монитор)</span>
+            <span class="shape-key"><i class="sk-aws"></i>АМС meteo.kg</span>
+            <span class="map-legend-right" id="mapUpdatedLabel"></span>
           </div>
-          <div class="table-scroll">
-            <table class="mini-table" id="rankWarmTable"></table>
-          </div>
-        </section>
-        <section class="glass-card table-card">
-          <div class="card-head">
-            <h2 class="section-title">Самые холодные годы</h2>
-            <span class="meta-pill meta-blue">Топ-12</span>
-          </div>
-          <div class="table-scroll">
-            <table class="mini-table" id="rankColdTable"></table>
-          </div>
-        </section>
-      </div>
+        </div>
+      </section>
     </section>
   </main>
 
-  <!-- Station Picker Modal / Sheet -->
+  <!-- Searchable Station Picker Modal -->
   <div id="stationModal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="stationModalTitle">
     <div class="modal-sheet">
       <div class="modal-head">
         <div>
-          <h2 id="stationModalTitle" class="section-title">Выбор метеостанции</h2>
+          <h2 id="stationModalTitle" class="section-title">Выбор метеостанции ВМО</h2>
           <div id="stationModalSub" class="card-sub">41 станция · Иссык-Куль, Чуй, Талас, Жамбыл и Алматы</div>
         </div>
-        <div class="modal-head-actions">
-          <button type="button" id="modalOpenMapBtn" class="btn-subtle">🗺 На карте</button>
-          <button type="button" id="stationModalClose" class="btn-close" aria-label="Закрыть">✕</button>
-        </div>
+        <button type="button" id="stationModalClose" class="btn-close" aria-label="Закрыть">✕</button>
       </div>
       <div class="modal-search-bar">
-        <input type="search" id="stationSearchInput" class="modal-search" placeholder="Поиск города, станции или ВМО (например: Алматы, Талас, 36870)…" autocomplete="off">
+        <input type="search" id="stationSearchInput" class="modal-search" placeholder="Поиск города, станции или кода ВМО…" autocomplete="off">
       </div>
       <div id="stationModalBody" class="modal-body"></div>
     </div>
@@ -379,7 +380,7 @@
 
   <footer class="footer">
     <div class="container footer-inner">
-      <div>Наблюдения: <a id="footerSourceLink" href="https://www.pogodaiklimat.ru/weather.php?id=36948" target="_blank" rel="noopener">pogodaiklimat.ru</a> · Архивы: Летопись ВМО, NOAA GSOD &amp; WMO Normals 1991–2020</div>
+      <div>Наблюдения: <a id="footerSourceLink" href="https://www.pogodaiklimat.ru/weather.php?id=36948" target="_blank" rel="noopener">pogodaiklimat.ru</a> &amp; <a href="https://www.meteo.kg/ru/" target="_blank" rel="noopener">meteo.kg</a> · Нормы ВМО 1991–2020 &amp; NOAA GSOD</div>
       <div id="footerUpdated" class="mono muted"></div>
     </div>
   </footer>
@@ -387,6 +388,6 @@
   <div id="toast" class="toast" hidden role="status" aria-live="polite"></div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-  <script src="./app.js?v=16"></script>
+  <script src="./app.js?v=17"></script>
 </body>
 </html>
