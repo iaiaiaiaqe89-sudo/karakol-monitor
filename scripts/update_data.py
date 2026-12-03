@@ -27,6 +27,13 @@ import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal, ROUND_HALF_UP
+
+
+def round_half_up_1(val):
+    if val is None:
+        return None
+    return float(Decimal(str(round(val, 6))).quantize(Decimal('0.1'), rounding=ROUND_HALF_UP))
 
 UTC_OFFSET = timezone(timedelta(hours=6))  # Asia/Bishkek (UTC+6)
 START_YEAR = 2026
@@ -766,23 +773,30 @@ def aggregate_month(sid, year, month, obs, now_utc):
 
         same_day = [o for o in obs if o['dt'].year == year and o['dt'].month == month and o['dt'].day == day]
         tmins = list(ts_raw) + [o['Tmin'] for o in same_day if o['dt'].hour in (3, 6) and o['Tmin'] is not None]
-        tmaxs = list(ts_raw) + [o['Tmax'] for o in same_day if o['dt'].hour in (15, 18) and o['Tmax'] is not None]
+        day_tmaxs = [o['Tmax'] for o in same_day if o['dt'].hour in (15, 18) and o['Tmax'] is not None]
+        tmaxs = list(ts_raw) + day_tmaxs
+        # If nocturnal temp at start of meteorological day (prev 18:00 UTC) exceeded daytime Tmax
+        # (sharp cold front overnight), true 24h max occurred at thermometer reset (prev 15:00 UTC).
+        p18_t = t_by_dt.get(win_start)
+        p15_t = t_by_dt.get(d0_utc - timedelta(hours=9))
+        if day_tmaxs and p18_t is not None and p15_t is not None and p18_t > max(day_tmaxs):
+            tmaxs.append(p15_t)
 
         r_night = [o['R'] for o in same_day if o['dt'].hour in (3, 6) and o['R'] is not None]
         r_day = [o['R'] for o in same_day if o['dt'].hour in (15, 18) and o['R'] is not None]
-        r_sum = round((r_night[0] if r_night else 0.0) + (r_day[0] if r_day else 0.0), 1)
+        r_sum = round_half_up_1((r_night[0] if r_night else 0.0) + (r_day[0] if r_day else 0.0))
 
         snow_vals = [o['S'] for o in same_day if o['S'] is not None]
-        snow = round(max(snow_vals), 1) if snow_vals else None
+        snow = round_half_up_1(max(snow_vals)) if snow_vals else None
         is_partial = is_current_month and day == now_met.day and now_utc < win_end
 
         if not ts_raw and not tmins and not tmaxs:
             days.append({'day': day, 'tMin': None, 'tMean': None, 'tMax': None, 'precip': None, 'snow': snow, 'obs': 0, 'partial': is_partial})
             continue
 
-        t_min = round(min(tmins), 1) if tmins else None
-        t_mean = round(sum(ts_for_mean) / len(ts_for_mean), 1) if ts_for_mean else (round(sum(ts_raw) / len(ts_raw), 1) if ts_raw else None)
-        t_max = round(max(tmaxs), 1) if tmaxs else None
+        t_min = round_half_up_1(min(tmins)) if tmins else None
+        t_mean = round_half_up_1(sum(ts_for_mean) / len(ts_for_mean)) if ts_for_mean else (round_half_up_1(sum(ts_raw) / len(ts_raw)) if ts_raw else None)
+        t_max = round_half_up_1(max(tmaxs)) if tmaxs else None
 
         days.append({'day': day, 'tMin': t_min, 'tMean': t_mean, 'tMax': t_max, 'precip': r_sum, 'snow': snow, 'obs': len(ts_raw), 'partial': is_partial})
         if t_mean is not None:
@@ -797,8 +811,8 @@ def aggregate_month(sid, year, month, obs, now_utc):
         'daysCount': len(valid_avgs),
         'daysExpected': max_day,
         'daysInMonth': last_day,
-        'tMean': round(sum(valid_avgs) / len(valid_avgs), 1) if valid_avgs else None,
-        'precip': round(total_precip, 1),
+        'tMean': round_half_up_1(sum(valid_avgs) / len(valid_avgs)) if valid_avgs else None,
+        'precip': round_half_up_1(total_precip),
         'absMin': {'value': min(valid_mins)[0], 'day': min(valid_mins)[1]} if valid_mins else None,
         'absMax': {'value': max(valid_maxs)[0], 'day': max(valid_maxs)[1]} if valid_maxs else None,
         'complete': not is_current_month,

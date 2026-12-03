@@ -71,6 +71,12 @@ function parseFloatOrNull(s) {
 
 function pad2(n) { return String(n).padStart(2, '0'); }
 
+function roundHalfUp1(v) {
+  if (v === null || v === undefined || !Number.isFinite(v)) return null;
+  const s = v < 0 ? -1 : 1;
+  return (s * Math.floor(Math.abs(v) * 10 + 0.5 + 1e-9)) / 10;
+}
+
 function daysInMonth(year, month) {
   return new Date(Date.UTC(year, month, 0)).getUTCDate();
 }
@@ -184,14 +190,20 @@ function aggregateMonth(sid, year, month, obs, nowMs) {
 
     const sameDay = obs.filter((o) => o.yr === year && o.mm === month && o.dd === day);
     const tmins = [...tsRaw, ...sameDay.filter((o) => (o.hr === 3 || o.hr === 6) && o.Tmin !== null).map((o) => o.Tmin)];
-    const tmaxs = [...tsRaw, ...sameDay.filter((o) => (o.hr === 15 || o.hr === 18) && o.Tmax !== null).map((o) => o.Tmax)];
+    const dayTmaxs = sameDay.filter((o) => (o.hr === 15 || o.hr === 18) && o.Tmax !== null).map((o) => o.Tmax);
+    const tmaxs = [...tsRaw, ...dayTmaxs];
+    const p18 = tByMs.get(winStart);
+    const p15 = tByMs.get(d0Ms - 9 * 3600 * 1000);
+    if (dayTmaxs.length && p18 !== undefined && p15 !== undefined && p18 > Math.max(...dayTmaxs)) {
+      tmaxs.push(p15);
+    }
 
     const rNight = sameDay.find((o) => (o.hr === 3 || o.hr === 6) && o.R !== null);
     const rDay = sameDay.find((o) => (o.hr === 15 || o.hr === 18) && o.R !== null);
-    const rSum = Number((((rNight ? rNight.R : 0) + (rDay ? rDay.R : 0))).toFixed(1));
+    const rSum = roundHalfUp1((rNight ? rNight.R : 0) + (rDay ? rDay.R : 0));
 
     const snows = sameDay.map((o) => o.S).filter((v) => v !== null);
-    const snow = snows.length ? Number(Math.max(...snows).toFixed(1)) : null;
+    const snow = snows.length ? roundHalfUp1(Math.max(...snows)) : null;
     const isPartial = isCurrentMonth && day === nowMet.getUTCDate() && nowMs < winEnd;
 
     if (!tsRaw.length && !tmins.length && !tmaxs.length) {
@@ -199,10 +211,10 @@ function aggregateMonth(sid, year, month, obs, nowMs) {
       continue;
     }
 
-    const tMin = tmins.length ? Number(Math.min(...tmins).toFixed(1)) : null;
+    const tMin = tmins.length ? roundHalfUp1(Math.min(...tmins)) : null;
     const meanSrc = tsForMean.length ? tsForMean : tsRaw;
-    const tMean = meanSrc.length ? Number((meanSrc.reduce((a, b) => a + b, 0) / meanSrc.length).toFixed(1)) : null;
-    const tMax = tmaxs.length ? Number(Math.max(...tmaxs).toFixed(1)) : null;
+    const tMean = meanSrc.length ? roundHalfUp1(meanSrc.reduce((a, b) => a + b, 0) / meanSrc.length) : null;
+    const tMax = tmaxs.length ? roundHalfUp1(Math.max(...tmaxs)) : null;
 
     days.push({ day, tMin, tMean, tMax, precip: rSum, snow, obs: tsRaw.length, partial: isPartial });
     if (tMean !== null) validAvgs.push(tMean);
@@ -232,8 +244,8 @@ function aggregateMonth(sid, year, month, obs, nowMs) {
       daysCount: validAvgs.length,
       daysExpected: maxDay,
       daysInMonth: lastDay,
-      tMean: validAvgs.length ? Number((validAvgs.reduce((a, b) => a + b, 0) / validAvgs.length).toFixed(1)) : null,
-      precip: Number(totalPrecip.toFixed(1)),
+      tMean: validAvgs.length ? roundHalfUp1(validAvgs.reduce((a, b) => a + b, 0) / validAvgs.length) : null,
+      precip: roundHalfUp1(totalPrecip),
       absMin: minPair,
       absMax: maxPair,
       complete: !isCurrentMonth,
