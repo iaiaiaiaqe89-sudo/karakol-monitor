@@ -1,6 +1,6 @@
 {
-  "updatedUtc": "2026-12-16T17:13:07Z",
-  "updatedLocal": "16.12.2026 23:13",
+  "updatedUtc": "2026-12-16T18:07:53Z",
+  "updatedLocal": "17.12.2026 00:07",
   "stations": [
     {
       "id": "36948",
@@ -11,14 +11,14 @@
       "elevation": 1718,
       "utcOffset": 6,
       "latestObs": {
-        "utc": "2026-12-16 15:00 UTC",
-        "local": "16.12.2026 21:00",
-        "T": -11.1,
-        "wdir": "С",
-        "wspd": 4.0,
-        "cloud": "ясно",
+        "utc": "2026-12-16 16:00 UTC",
+        "local": "16.12.2026 22:00",
+        "T": -10.9,
+        "wdir": "ЮЗ",
+        "wspd": 2.0,
+        "cloud": "н/о",
         "phen": "",
-        "Po": 828.8,
+        "Po": 829.0,
         "S": null
       },
       "monthsCount": 4
@@ -95,14 +95,14 @@
       "elevation": 1654,
       "utcOffset": 6,
       "latestObs": {
-        "utc": "2026-12-16 15:00 UTC",
-        "local": "16.12.2026 21:00",
-        "T": -5.0,
-        "wdir": "СВ",
+        "utc": "2026-12-16 17:00 UTC",
+        "local": "16.12.2026 23:00",
+        "T": -9.0,
+        "wdir": "С",
         "wspd": 4.0,
         "cloud": "8/8 900 м",
         "phen": "",
-        "Po": 824.5,
+        "Po": 821.8,
         "S": null
       },
       "monthsCount": 4
@@ -473,14 +473,14 @@
       "elevation": 625,
       "utcOffset": 5,
       "latestObs": {
-        "utc": "2026-12-16 15:00 UTC",
-        "local": "16.12.2026 20:00",
-        "T": -16.4,
-        "wdir": "штиль",
-        "wspd": 0.0,
+        "utc": "2026-12-16 16:00 UTC",
+        "local": "16.12.2026 21:00",
+        "T": -18.0,
+        "wdir": "ЮЗ",
+        "wspd": 1.0,
         "cloud": "н/о",
         "phen": "",
-        "Po": 960.4,
+        "Po": 960.2,
         "S": null
       },
       "monthsCount": 4
@@ -557,14 +557,14 @@
       "elevation": 1472,
       "utcOffset": 5,
       "latestObs": {
-        "utc": "2026-12-16 15:00 UTC",
-        "local": "16.12.2026 20:00",
-        "T": -14.6,
+        "utc": "2026-12-16 16:00 UTC",
+        "local": "16.12.2026 21:00",
+        "T": -14.7,
         "wdir": "З",
         "wspd": 2.0,
         "cloud": "н/о",
         "phen": "",
-        "Po": 862.0,
+        "Po": 861.8,
         "S": null
       },
       "monthsCount": 4
