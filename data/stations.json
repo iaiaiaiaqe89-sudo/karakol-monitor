@@ -1,6 +1,6 @@
 {
-  "updatedUtc": "2026-12-18T09:07:58Z",
-  "updatedLocal": "18.12.2026 15:07",
+  "updatedUtc": "2026-12-18T09:33:57Z",
+  "updatedLocal": "18.12.2026 15:33",
   "stations": [
     {
       "id": "36948",
@@ -95,14 +95,14 @@
       "elevation": 1654,
       "utcOffset": 6,
       "latestObs": {
-        "utc": "2026-12-18 08:00 UTC",
-        "local": "18.12.2026 14:00",
+        "utc": "2026-12-18 09:00 UTC",
+        "local": "18.12.2026 15:00",
         "T": 0.0,
-        "wdir": "ЮВ",
+        "wdir": "ЮЗ",
         "wspd": 3.0,
         "cloud": "5/5 900 м",
         "phen": "",
-        "Po": 827.0,
+        "Po": 826.2,
         "S": null
       },
       "monthsCount": 4
