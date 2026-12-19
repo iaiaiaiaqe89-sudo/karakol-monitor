@@ -1,6 +1,6 @@
 {
-  "updatedUtc": "2026-12-19T17:02:44Z",
-  "updatedLocal": "19.12.2026 23:02",
+  "updatedUtc": "2026-12-19T18:08:08Z",
+  "updatedLocal": "20.12.2026 00:08",
   "stations": [
     {
       "id": "36948",
@@ -11,14 +11,14 @@
       "elevation": 1718,
       "utcOffset": 6,
       "latestObs": {
-        "utc": "2026-12-19 15:00 UTC",
-        "local": "19.12.2026 21:00",
-        "T": -5.2,
+        "utc": "2026-12-19 16:00 UTC",
+        "local": "19.12.2026 22:00",
+        "T": -5.6,
         "wdir": "Ю",
         "wspd": 1.0,
-        "cloud": "ясно",
+        "cloud": "н/о",
         "phen": "",
-        "Po": 830.0,
+        "Po": 829.6,
         "S": null
       },
       "monthsCount": 4
@@ -95,14 +95,14 @@
       "elevation": 1654,
       "utcOffset": 6,
       "latestObs": {
-        "utc": "2026-12-19 15:00 UTC",
-        "local": "19.12.2026 21:00",
-        "T": -3.0,
-        "wdir": "С",
-        "wspd": 4.0,
+        "utc": "2026-12-19 17:00 UTC",
+        "local": "19.12.2026 23:00",
+        "T": -4.0,
+        "wdir": "СЗ",
+        "wspd": 3.0,
         "cloud": "8/8 900 м",
         "phen": "",
-        "Po": 827.5,
+        "Po": 826.9,
         "S": null
       },
       "monthsCount": 4
@@ -473,14 +473,14 @@
       "elevation": 625,
       "utcOffset": 5,
       "latestObs": {
-        "utc": "2026-12-19 15:00 UTC",
-        "local": "19.12.2026 20:00",
-        "T": 1.0,
-        "wdir": "З",
+        "utc": "2026-12-19 16:00 UTC",
+        "local": "19.12.2026 21:00",
+        "T": 1.8,
+        "wdir": "Ю",
         "wspd": 1.0,
         "cloud": "н/о",
         "phen": "",
-        "Po": 953.5,
+        "Po": 953.7,
         "S": null
       },
       "monthsCount": 4
@@ -557,8 +557,8 @@
       "elevation": 1472,
       "utcOffset": 5,
       "latestObs": {
-        "utc": "2026-12-19 15:00 UTC",
-        "local": "19.12.2026 20:00",
+        "utc": "2026-12-19 16:00 UTC",
+        "local": "19.12.2026 21:00",
         "T": null,
         "wdir": "",
         "wspd": null,
