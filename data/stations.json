@@ -1,6 +1,6 @@
 {
-  "updatedUtc": "2026-12-22T16:44:02Z",
-  "updatedLocal": "22.12.2026 22:44",
+  "updatedUtc": "2026-12-22T18:07:55Z",
+  "updatedLocal": "23.12.2026 00:07",
   "stations": [
     {
       "id": "36948",
@@ -11,14 +11,14 @@
       "elevation": 1718,
       "utcOffset": 6,
       "latestObs": {
-        "utc": "2026-12-22 15:00 UTC",
-        "local": "22.12.2026 21:00",
-        "T": -11.9,
-        "wdir": "СЗ",
-        "wspd": 3.0,
-        "cloud": "10/10 1000 м [Cb cap]",
-        "phen": "слаб. ливневой снег",
-        "Po": 835.6,
+        "utc": "2026-12-22 16:00 UTC",
+        "local": "22.12.2026 22:00",
+        "T": -11.5,
+        "wdir": "Ю",
+        "wspd": 2.0,
+        "cloud": "н/о",
+        "phen": "",
+        "Po": 835.9,
         "S": null
       },
       "monthsCount": 4
@@ -95,14 +95,14 @@
       "elevation": 1654,
       "utcOffset": 6,
       "latestObs": {
-        "utc": "2026-12-22 16:00 UTC",
-        "local": "22.12.2026 22:00",
+        "utc": "2026-12-22 17:00 UTC",
+        "local": "22.12.2026 23:00",
         "T": -7.0,
-        "wdir": "СЗ",
-        "wspd": 10.0,
+        "wdir": "З",
+        "wspd": null,
         "cloud": "5/5 900 м",
         "phen": "",
-        "Po": 828.7,
+        "Po": 829.5,
         "S": null
       },
       "monthsCount": 4
@@ -473,14 +473,14 @@
       "elevation": 625,
       "utcOffset": 5,
       "latestObs": {
-        "utc": "2026-12-22 15:00 UTC",
-        "local": "22.12.2026 20:00",
-        "T": -25.7,
+        "utc": "2026-12-22 16:00 UTC",
+        "local": "22.12.2026 21:00",
+        "T": -26.6,
         "wdir": "В",
-        "wspd": 1.0,
+        "wspd": 2.0,
         "cloud": "н/о",
         "phen": "",
-        "Po": 968.6,
+        "Po": 968.1,
         "S": null
       },
       "monthsCount": 4
@@ -557,8 +557,8 @@
       "elevation": 1472,
       "utcOffset": 5,
       "latestObs": {
-        "utc": "2026-12-22 15:00 UTC",
-        "local": "22.12.2026 20:00",
+        "utc": "2026-12-22 16:00 UTC",
+        "local": "22.12.2026 21:00",
         "T": null,
         "wdir": "",
         "wspd": null,
