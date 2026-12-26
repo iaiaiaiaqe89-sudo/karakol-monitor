@@ -1,0 +1,37 @@
+import { $, avg, cap, deg, DOW, esc, has, MON, MON_GEN, NB, num, pad2, plural, skyText, tFill, WIND, windText } from './util.js';
+import * as data from './data.js';
+import { S as cur, monthPicker, bindMonths, pickDay } from './station.js';
+import { patch } from './motion.js';
+
+const opt = { utc: false, desc: false };
+// Сроки месяца: на компьютере полная таблица, на телефоне две строки на срок
+export async function archiveView(S) {
+  const box = $('#s-terms'), key = S.key, id = S.s.id; const slow = setTimeout(() => { if (cur === S && !box.firstChild) box.innerHTML = `${monthPicker()}<h2>Сроки наблюдений</h2><p class="wait">Загружаю сроки…</p>`; }, 160);
+  let doc; try { doc = await data.archive(id, key); clearTimeout(slow); } catch (e) { clearTimeout(slow); box.innerHTML = `${monthPicker()}<h2>Сроки наблюдений</h2><p class="wait">Сроки этого месяца не загрузились. Проверьте интернет и выберите месяц ещё раз.</p>`; bindMonths(box); return; }
+  if (cur !== S || S.key !== key) return; const [y, m] = key.split('-').map(Number), tz = S.s.tz || 6, aws = S.s.type === 'aws';
+  const rows = doc.rows.map((r) => { const u = new Date(r[0]), l = new Date(+u + (opt.utc ? 0 : tz) * 36e5); return { d: l.getUTCDate(), mo: l.getUTCMonth(), date: l, wdir: r[1], wspd: r[2], vis: r[3], phen: r[4], cloud: r[5], T: r[6], Td: r[7], rh: r[8], Po: r[9], Tmin: r[10], Tmax: r[11], R: r[12], S: r[13] }; });
+  const inDay = (o) => !S.termDay || (o.d === S.termDay && o.mo === m - 1), w = rows.map((o) => o.wspd).filter(has), p = rows.map((o) => o.Po).filter(has), sn = rows.map((o) => o.S).filter(has), h = rows.map((o) => o.rh).filter(has), gust = rows.reduce((a, o) => (has(o.wspd) && (!a || o.wspd > a.wspd) ? o : a), null);
+  const fig = [['Сводок', rows.length, aws ? 'показания АМС' : rows.length > 350 ? 'каждый час' : 'каждые 3 часа'], ['Сильнейший ветер', gust && gust.wspd ? `${num(gust.wspd, gust.wspd % 1 ? 1 : 0)}${NB}м/с` : '—', w.length ? `средний ${num(avg(w))}${NB}м/с` : ''], p.length ? ['Давление', `${num(avg(p), 0)}${NB}гПа`, `от ${num(Math.min(...p), 0)} до ${num(Math.max(...p), 0)}`] : ['Влажность', h.length ? `${num(avg(h), 0)}%` : '—', h.length ? `от ${num(Math.min(...h), 0)} до ${num(Math.max(...h), 0)}%` : ''], ['Снежный покров', sn.length ? `${Math.max(...sn)}${NB}см` : '—', sn.length ? 'наибольший за месяц' : 'в сводках не было']];
+  const w0 = (new Date(y, m - 1, 1).getDay() + 6) % 7 + 1, strip = S.days.map((d) => `<button type="button" data-day="${d.day}" data-k="s${d.day}" aria-pressed="${S.termDay === d.day}" style="${tFill(d.tMean)}" ${d.obs ? '' : 'disabled'} aria-label="${d.day} ${MON_GEN[m - 1]}">${d.day}</button>`).join('');
+  const seg = (name, k, a, b) => `<div class="seg" role="group" data-th="${k}" aria-label="${name}">${[[false, a], [true, b]].map(([v, t]) => `<button type="button" data-o="${k}" data-v="${v}" aria-pressed="${opt[k] === v}">${t}</button>`).join('')}</div>`;
+  patch(box, `${monthPicker()}<h2>Сроки наблюдений</h2>
+  <dl class="figs" data-roll style="--n:4">${fig.map(([a, b, c]) => `<div><dt>${a}</dt><dd>${b}</dd><p>${c}</p></div>`).join('')}</dl>
+  <div class="strip" style="--s:${w0}" role="group" aria-label="День месяца">${strip}</div>
+  <div class="tools"><p class="cap-t" id="tCap" data-own></p><div class="segs">${seg('Время', 'utc', tz === 5 ? 'Алматы, +5' : 'Бишкек, +6', 'UTC')}${seg('Порядок', 'desc', 'С начала', 'С конца')}</div></div><div id="tBox" data-own></div>`);
+  bindMonths(box);
+  const arrow = (o) => (has(WIND[o.wdir]) && o.wspd ? `<svg class="wa" viewBox="0 0 12 12" width="12" height="12" style="rotate:${WIND[o.wdir]}deg" aria-hidden="true"><path d="M6 11V1.5M2.6 5 6 1.4 9.4 5"/></svg>` : '');
+  const raw = (c) => { const k = /\[(.*?)\]/.exec(c || ''), n = /^(\d+\/\d+)/.exec(c || ''); return [n && n[1], k && k[1]].filter(Boolean).join(' '); };
+  const draw = () => {
+    let list = rows.filter(inDay); if (opt.desc) list = [...list].reverse(); const days = new Map(); list.forEach((o) => { const k = `${o.mo}-${o.d}`; if (!days.has(k)) days.set(k, []); days.get(k).push(o); });
+    $('#tCap').innerHTML = S.termDay ? `${S.termDay} ${MON_GEN[m - 1]}: ${list.length} ${plural(list.length, 'сводка', 'сводки', 'сводок')}. <button type="button" class="link" id="tAll">Показать весь месяц</button>` : `${cap(MON[m - 1])} ${y} целиком. Нажмите на день, чтобы оставить только его.`;
+    const all = $('#tAll'); if (all) all.onclick = () => sel(null);
+    const has2 = (k) => rows.some((o) => (k === 'vis' ? o.vis && o.vis !== 'н/о' : has(o[k]))), C = [['Td', 'Точка росы', (o) => deg(o.Td)], ['rh', 'Влажность', (o) => (has(o.rh) ? `${num(o.rh, 0)}%` : '')], ['vis', 'Видимость', (o) => (o.vis && o.vis !== 'н/о' ? esc(String(o.vis)) : '')], ['Tmin', 'Мин', (o) => (has(o.Tmin) ? deg(o.Tmin) : '')], ['Tmax', 'Макс', (o) => (has(o.Tmax) ? deg(o.Tmax) : '')], ['R', 'Осадки', (o) => (has(o.R) ? `${num(o.R)}${NB}мм` : '')], ['S', 'Снег', (o) => (has(o.S) ? `${o.S}${NB}см` : '')]].filter(([k]) => has2(k)), po = has2('Po');
+    const mob = (o) => [aws ? null : skyText(o.cloud, o.phen), has(o.rh) && `влажность ${num(o.rh, 0)}%`, has(o.Td) && `точка росы ${deg(o.Td)}`, has(o.Tmin) && `минимум ${deg(o.Tmin)}`, has(o.Tmax) && `максимум ${deg(o.Tmax)}`, o.R > 0 && `осадки ${num(o.R)}${NB}мм`, has(o.S) && `снег ${o.S}${NB}см`, raw(o.cloud)].filter(Boolean).join(', ');
+    const body = [...days.values()].map((a) => { const t = a.map((o) => o.T).filter(has), o0 = a[0]; return `<tbody><tr class="dh"><th colspan="${4 + C.length + (aws ? -1 : 0) + (po ? 1 : 0)}" scope="rowgroup">${o0.d} ${MON_GEN[o0.mo]}, ${DOW[o0.date.getUTCDay()]}<span>${t.length ? `от ${deg(Math.min(...t))} до ${deg(Math.max(...t))}` : ''}</span></th></tr>${a.map((o) => `<tr><th scope="row">${pad2(o.date.getUTCHours())}:${pad2(o.date.getUTCMinutes())}</th><td class="f" style="${tFill(o.T)}">${deg(o.T)}</td><td class="wd">${arrow(o)}${windText(o.wdir, o.wspd) || '—'}</td>${aws ? '' : `<td class="sky">${esc(skyText(o.cloud, o.phen) || '—')}<small>${esc(raw(o.cloud))}</small></td>`}${po ? `<td class="po">${has(o.Po) ? num(o.Po) : '—'}</td>` : ''}${C.map(([, , f]) => `<td class="x">${f(o)}</td>`).join('')}<td class="mob">${esc(mob(o))}</td></tr>`).join('')}</tbody>`; }).join('');
+    const tb = $('#tBox'), old = tb.firstChild; tb.innerHTML = list.length ? `<table class="tt"><thead><tr><th scope="col">Время</th><th scope="col">Темп.</th><th scope="col">Ветер</th>${aws ? '' : '<th scope="col" class="l">Небо и явления</th>'}${po ? '<th scope="col">Давление, гПа</th>' : ''}${C.map(([, n]) => `<th scope="col">${n}</th>`).join('')}</tr></thead>${body}</table>` : '<p class="wait">За этот день сводок нет.</p>'; if (old && !matchMedia('(prefers-reduced-motion: reduce)').matches) [...tb.querySelectorAll('tbody')].slice(0, 8).forEach((q, i) => q.animate([{ opacity: 0, transform: 'translateY(8px)' }, {}], { duration: 340, delay: i * 30, easing: 'ease-out', fill: 'backwards' }));
+  };
+  const sel = (d) => { S.termDay = d; box.querySelectorAll('[data-day]').forEach((b) => b.setAttribute('aria-pressed', +b.dataset.day === d)); draw(); if (d) pickDay(d); };
+  box.querySelector('.strip').onclick = (e) => { const b = e.target.closest('[data-day]'); if (b) sel(S.termDay === +b.dataset.day ? null : +b.dataset.day); };
+  box.querySelectorAll('[data-o]').forEach((b) => { b.onclick = () => { opt[b.dataset.o] = b.dataset.v === 'true'; archiveView(S); }; });
+  draw();
+}

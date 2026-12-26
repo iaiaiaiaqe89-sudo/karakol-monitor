@@ -984,6 +984,15 @@ def update_one_station(sid, targets, now_utc):
     return f"  {sid}: {', '.join(logs)}"
 
 
+def refresh_network(now_utc):
+    """Сводка сети для главной страницы. Её сбой не должен мешать сбору наблюдений."""
+    try:
+        import network
+        network.build(now_utc)
+    except Exception as e:
+        print(f'  [warn] сводка сети не обновлена: {e}', file=sys.stderr)
+
+
 def main():
     parser = argparse.ArgumentParser(description='Update Issyk-Kul & Chuy Climate Monitor.')
     parser.add_argument('--all', action='store_true', help='Backfill 2026-09 .. present for all stations')
@@ -997,6 +1006,7 @@ def main():
 
     if args.aws_only:
         update_aws_meteo_kg(now_utc)
+        refresh_network(now_utc)
         return
 
     station_ids = [args.station] if args.station else [s['id'] for s in STATIONS]
@@ -1025,6 +1035,7 @@ def main():
     print(f"Master catalog updated: {len(cat['stations'])} stations.")
     if not args.station and not args.month:
         update_aws_meteo_kg(now_utc)
+    refresh_network(now_utc)
 
 
 if __name__ == '__main__':

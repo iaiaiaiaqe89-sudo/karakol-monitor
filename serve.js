@@ -19,6 +19,9 @@ const MIME = {
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.ico': 'image/x-icon',
+  '.webp': 'image/webp',
+  '.woff2': 'font/woff2',
+  '.webmanifest': 'application/manifest+json',
 };
 
 const server = http.createServer((req, res) => {
@@ -37,7 +40,8 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  let rel = urlPath === '/' ? 'index.html' : urlPath.replace(/^\/+/, '');
+  // Как на GitHub Pages: у папки открывается её index.html
+  const rel = (urlPath.endsWith('/') ? `${urlPath}index.html` : urlPath).replace(/^\/+/, '');
   const filePath = path.resolve(ROOT, rel);
   if (!filePath.startsWith(ROOT)) {
     res.writeHead(403);
