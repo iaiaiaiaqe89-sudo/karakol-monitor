@@ -27,6 +27,9 @@ LOST = .7          # доля полусуток с осадками по явл
 HALF = (((0, 3), (3, 6)), ((6, 9, 12, 15), (15, 18)))     # ночь и день: сроки явлений, сроки суммы
 # Опечатки источника: станция, срок UTC → верная сумма и пояснение для сайта
 FIX = {('38353', '2025-03-08T03'): (4.7, 'За 8 марта 2025 года в источнике 47 мм, принято 4,7 мм: у соседних станций было 1–2 мм.')}
+# Ложные нули летописи до 2022 года: в архиве за эти месяцы сумм нет (станет пропуском) или они есть (посчитаем)
+Z16, Z18, Z20 = [(2015, 12)] + [(2016, m) for m in range(1, 7)], [(2018, 8), (2018, 9)], [(2020, 9)]
+ZERO = {'36914': Z16 + [(2017, 2)] + Z18 + Z20, '38359': Z16 + Z18 + [(2018, 11)] + Z20, '38358': Z18 + Z20}
 WET = re.compile(r'дожд|снег|морос|ливн|крупа', re.I)
 GEN = 'января февраля марта апреля мая июня июля августа сентября октября ноября декабря'.split()
 MON = 'январь февраль март апрель май июнь июль август сентябрь октябрь ноябрь декабрь'.split()
@@ -84,15 +87,21 @@ def extremes(cl):
                 if (r[k]['value'], r[k]['year']) not in v or r[k]['value'] != x: r[k] = {'value': x, 'year': y}   # при равенстве год не меняем
 
 
-def note(gaps):
-    """«С февраля по август 2023 года…» из списка пропущенных месяцев"""
+def spans(months):
+    """«февраль–август 2023, декабрь 2023 – апрель 2024» из списка месяцев"""
     runs = []
-    for y, m in gaps:
+    for y, m in months:
         if runs and (y * 12 + m) - (runs[-1][1][0] * 12 + runs[-1][1][1]) == 1: runs[-1][1] = (y, m)
         else: runs.append([(y, m), (y, m)])
-    if not runs: return ''
     one = lambda a, b: f'{MON[a[1] - 1]} {a[0]}' if a == b else f'{MON[a[1] - 1]}–{MON[b[1] - 1]} {b[0]}' if a[0] == b[0] else f'{MON[a[1] - 1]} {a[0]} – {MON[b[1] - 1]} {b[0]}'
-    return ' Пропуск: ' + ', '.join(one(*r) for r in runs) + '. В эти месяцы станция передавала не все суммы.'
+    return ', '.join(one(*r) for r in runs)
+
+
+def note(gaps, blank, found):
+    t = f' Пропуск: {spans(gaps)}. В эти месяцы станция передавала не все суммы.' if gaps else ''
+    if blank: t += f' Нули источника за {spans(blank)} тоже заменены пропуском.'
+    if found: t += f' Посчитано по архиву вместо нуля: {spans(found)}.'
+    return t
 
 
 def main():
@@ -119,8 +128,12 @@ def main():
                 if new[m - 1] is None and (y, m) < own: gaps.append((y, m))
                 out.append('%s→%s%s' % (o, new[m - 1], '' if (y, m) not in bad else ' (в архиве %s)' % v))
             H[str(y)] = new; print(s, y, ' | '.join(out))
+        blank, found = [], []
+        for y, m in ZERO.get(s, []):
+            v = None if partial(s, [(y, m)]) else month_sum(s, y, m)
+            print(s, f'{y}-{m:02d}', 'был ноль или пропуск:', H[str(y)][m - 1], '→', v); H[str(y)][m - 1] = v; (blank if v is None else found).append((y, m))
         if a.write:
-            cl['precipNote'] = f'Осадки за {a.y0}–{a.y1} годы посчитаны по срокам из архива погоды: в летописи источника они потеряны.' + note(gaps) + (f' С {GEN[own[1] - 1]} {own[0]} года показаны только ночные суммы: дневные станция не передаёт, поэтому месяцы занижены.' if months[-1] in bad else '') + ''.join(' ' + x for (i, d), (_, x) in FIX.items() if i == s and a.y0 <= int(d[:4]) <= a.y1)
+            cl['precipNote'] = f'Осадки за {a.y0}–{a.y1} годы посчитаны по срокам из архива погоды: в летописи источника они потеряны.' + note(gaps, blank, found) + (f' С {GEN[own[1] - 1]} {own[0]} года показаны только ночные суммы: дневные станция не передаёт, поэтому месяцы занижены.' if months[-1] in bad else '') + ''.join(' ' + x for (i, d), (_, x) in FIX.items() if i == s and a.y0 <= int(d[:4]) <= a.y1)
             extremes(cl); cl['history']['precip'] = {k: H[k] for k in sorted(H, key=int)}
             with open(p, 'w', encoding='utf-8') as f: json.dump(cl, f, ensure_ascii=False, separators=(',', ':'))
             print(s, 'записано')
