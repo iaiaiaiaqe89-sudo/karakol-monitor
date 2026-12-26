@@ -95,21 +95,44 @@ export const isDry = (id, key) => { const d = (station(id) || {}).dry; return d 
 // Общие правила климата
 export const norms = (cl, period) => cl.normals[period] || cl.normals['1991-2020'] || cl.normals['1961-1990'];
 export const isYoung = (id, cl) => isAws(id) && (cl.accumulatedYears || 0) < 2;
-export function record(cl, ix, md, year, day) {
-  const g = (cl.dailyRecords || {})[md] || {}, m = (ix.modernDailyRecords || {})[md], out = { n: g.n || 0, solid: (g.n || 0) >= 10 };
+// Рекорд даты. Побитый уступает место новому: min и max это действующие значения, minPrev и maxPrev прежние.
+// day: сутки года year; без них берётся действующий рекорд. То же правило в scripts/network.py, previous_record
+export function record(cl, ix, md, year, day, doubt = {}) {
+  const g = (cl.dailyRecords || {})[md] || {}, m = (ix.modernDailyRecords || {})[md] || {}, out = { n: g.n || 0, solid: (g.n || 0) >= 10 };
   for (const [k, lt, now] of [['min', (a, b) => a < b, day && day.tMin], ['max', (a, b) => a > b, day && day.tMax]]) {
     let v = has(g[k]) ? g[k] : null, y = g[k + 'Year'];
-    if (m && has(m[k]) && m[k + 'Year'] !== year && (v === null || lt(m[k], v))) { v = m[k]; y = m[k + 'Year']; }
-    out[k] = v; out[k + 'Year'] = y; out[k + 'New'] = out.solid && has(now) && v !== null && lt(now, v);
+    for (const q of [`${k}Prev`, k]) { const x = m[q], xy = m[`${q}Year`]; if (has(x) && !(day && xy === year) && (doubt || {})[`${xy}-${md}`] !== k && (v === null || lt(x, v))) { v = x; y = xy; } }
+    const hit = has(now) && (doubt || {})[`${year}-${md}`] !== k && v !== null && lt(now, v);
+    out[k] = hit ? now : v; out[k + 'Year'] = hit ? year : y; out[k + 'New'] = out.solid && hit; if (hit) { out[k + 'Prev'] = v; out[k + 'PrevYear'] = y; }
   }
   return out;
 }
+// Рекорды месяцев: летопись и всё, что сайт собрал сам. Где летописи нет, новое значение рекордом не считается
+export function monthRecords(id, cl, ix) {
+  if (isAws(id)) return cl.monthlyRecords;
+  const D = (station(id) || {}).doubt || {}, M = Object.entries(ix.modernDailyRecords || {}), less = (a, b) => a < b, more = (a, b) => a > b;
+  return cl.monthlyRecords.map((r) => {
+    const o = { ...r }, take = (k, v, lt, at) => { if (has(v) && o[k] && has(o[k].value) && lt(v, o[k].value)) o[k] = { value: v, fresh: true, ...at }; };
+    for (const [md, m] of M) {
+      if (+md.slice(0, 2) !== r.month) continue;
+      for (const [k, f, lt] of [['min', 'absMin', less], ['max', 'absMax', more]]) for (const q of [`${k}Prev`, k]) { const date = `${m[`${q}Year`]}-${md}`; if (D[date] !== k) take(f, m[q], lt, { date }); }
+      take('dailyMaxPrecip', m.rain, more, { date: `${m.rainYear}-${md}` });
+    }
+    for (const q of ix.months) {
+      if (q.month !== r.month) continue; const at = { year: q.year }, wet = !isDry(id, q.key);
+      if (q.complete) { take('coldestMonth', q.tMean, less, at); take('warmestMonth', q.tMean, more, at); if (wet) take('driestMonth', q.precip, less, at); }
+      if (wet) take('wettestMonth', q.precip, more, at);  // сумма осадков только растёт, поэтому рекорд виден и до конца месяца
+    }
+    return o;
+  });
+}
+export const loaded = (id, key) => docs.get(`${id}/${key}`);
 export function enrich(id, cl, ix, doc, key, period) {
   const [y, m] = key.split('-').map(Number), young = isYoung(id, cl), D = norms(cl, period).daily;
   return Array.from({ length: doc.summary.daysInMonth }, (_, i) => {
     const d = doc.days.find((x) => x.day === i + 1), md = `${pad2(m)}-${pad2(i + 1)}`, n = (k) => (young ? null : D[k][md] ?? null);
-    const o = { day: i + 1, md, tMin: null, tMean: null, tMax: null, precip: null, snow: null, obs: 0, ...d, nMin: n('tMin'), nMean: n('tMean'), nMax: n('tMax'), doubt: ((station(id) || {}).doubt || {})[`${key}-${pad2(i + 1)}`] || null, rec: young ? { min: null, max: null } : record(cl, ix, md, y, d) };
-    if (o.doubt) o.rec = { ...o.rec, [`${o.doubt}New`]: false }; if (isDry(id, key)) o.precip = null; o.an = has(o.tMean) && has(o.nMean) ? r1(o.tMean - o.nMean) : null; return o;
+    const o = { day: i + 1, md, tMin: null, tMean: null, tMax: null, precip: null, snow: null, obs: 0, ...d, nMin: n('tMin'), nMean: n('tMean'), nMax: n('tMax'), doubt: ((station(id) || {}).doubt || {})[`${key}-${pad2(i + 1)}`] || null, rec: young ? { min: null, max: null } : record(cl, ix, md, y, d, (station(id) || {}).doubt) };
+    if (isDry(id, key)) o.precip = null; o.an = has(o.tMean) && has(o.nMean) ? r1(o.tMean - o.nMean) : null; return o;
   });
 }
 // Все месячные значения станции: летопись плюс месяцы, собранные сайтом

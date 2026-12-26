@@ -16,8 +16,10 @@ export function capsules(box, items, o = {}) {
     g += `<path class="band" d="M${a.map(([x, d]) => `${x} ${Y(d.nHi)}`).join('L')}L${[...a].reverse().map(([x, d]) => `${x} ${Y(d.nLo)}`).join('L')}Z"/>`; mid = `<path class="nmean" d="M${a.map(([x, d]) => `${x} ${Y(d.nMid)}`).join('L')}"/>`; } }
   g += grid(lo, hi, hi - lo > 40 ? 10 : 5, L, W - R, Y) + mid;
   items.forEach((d, i) => { const x = X(i);
-    if (o.rec) for (const k of ['recHi', 'recLo']) if (has(d[k])) g += `<line class="rec" data-k="${k}${i}" x1="${x - w / 2 - 1}" x2="${x + w / 2 + 1}" y1="${Y(d[k])}" y2="${Y(d[k])}"/>`;
+    const rec = (k, nu) => (o.rec && has(d[k]) ? `<line class="rec${nu ? ' nu' : ''}" data-k="${k}${i}" x1="${x - w / 2 - (nu ? 2 : 1)}" x2="${x + w / 2 + (nu ? 2 : 1)}" y1="${Y(d[k])}" y2="${Y(d[k])}"/>` : ''), recs = [['recHi', d.newHi], ['recLo', d.newLo]];
+    g += recs.map(([k, nu]) => (nu ? '' : rec(k))).join('');
     if (has(d.lo) && has(d.hi)) { const a = Y(d.hi), b = Y(d.lo), h = Math.max(b - a, w); g += `<rect class="cap" data-k="c${i}" style="--i:${i}" x="${x - w / 2}" y="${(a + b) / 2 - h / 2}" width="${w}" height="${h}" rx="${w / 2}" fill="url(#${id})"/>`; }
+    g += recs.map(([k, nu]) => (nu ? rec(k, true) : '')).join('');  // новый рекорд ложится поверх столбика
     if (has(d.mid)) g += has(d.lo) ? `<circle class="mean" data-k="m${i}" cx="${x}" cy="${Y(d.mid)}" r="${S ? 1.7 : 2.6}"/>` : `<circle data-k="m${i}" cx="${x}" cy="${Y(d.mid)}" r="${w / 2}" fill="${tColor(d.mid)}"/>`;
     if (!S || n < 14 || d.tick) g += `<text data-k="d${i}" x="${x}" y="${H - 8}" text-anchor="middle"${S && n === 12 ? ' style="font-size:11px"' : ''}>${d.label}</text>`; });
   if (RH) { const y0 = top + TH + 34 + RH, mx = Math.max(5, ...items.map((d) => d.rain || 0)); g += `<line class="grid" data-k="r0" x1="${L}" x2="${W - R}" y1="${y0}" y2="${y0}"/><text data-k="r1" x="${L - 8}" y="${y0 - RH + 4}" text-anchor="end">${num(mx, mx % 1 ? 1 : 0)}</text><text data-k="r2" x="${L - 8}" y="${y0 + 1}" text-anchor="end">мм</text>`;

@@ -135,10 +135,14 @@ def percentile(q, t):
     return round((i + ((v - q[i]) / (b - q[i]) if b > q[i] else 0)) * 5, 1)
 
 
-def previous_record(cl, ix, md, kind, year):
+def previous_record(cl, ix, md, kind, year, doubt=None):
+    """Рекорд даты без значения года year (None: действующий рекорд). То же правило в app/js/data.js, record."""
     g = (cl.get('dailyRecords') or {}).get(md) or {}; m = (ix.get('modernDailyRecords') or {}).get(md) or {}
     v, y = g.get(kind), g.get(kind + 'Year')
-    if m.get(kind) is not None and m.get(kind + 'Year') != year and (v is None or (m[kind] < v if kind == 'min' else m[kind] > v)): v, y = m[kind], m[kind + 'Year']
+    for k in (kind + 'Prev', kind):
+        x, xy = m.get(k), m.get(k + 'Year')
+        if x is None or xy == year or (doubt or {}).get('%s-%s' % (xy, md)) == kind: continue
+        if v is None or (x < v if kind == 'min' else x > v): v, y = x, xy
     return v, y
 
 
@@ -157,7 +161,7 @@ def stats(items, now):
             for x in doc['days'] if not aws and k >= season else []:        # побитые суточные рекорды
                 md = '%s-%02d' % (k[5:], x['day']); cnt = ((cl.get('dailyRecords') or {}).get(md) or {}).get('n') or 0
                 for kind, fld in (('min', 'tMin'), ('max', 'tMax')):
-                    pv, py = previous_record(cl, ix, md, kind, int(k[:4])); v = x.get(fld)
+                    pv, py = previous_record(cl, ix, md, kind, int(k[:4]), it['doubt']); v = x.get(fld)
                     if it['doubt'].get('%s-%02d' % (k, x['day'])) == kind: continue
                     if v is not None and pv is not None and cnt >= 20 and (v < pv if kind == 'min' else v > pv):
                         records.append(dict(id=st['id'], date='%s-%02d' % (k, x['day']), kind=kind, v=v, prev=pv, prevYear=py))
@@ -247,7 +251,7 @@ def season(items, now):
                 a = [t - q for t, q in zip(v, b['monthly']['tMean']) if t is not None and q is not None] if b else []
                 if len(a) == 12 or (y == loc.year and len(a) == loc.month - 1 and a): ys[y] = round(mean(a), 2)
             if ys: o['y0'] = min(ys); o['y'] = [ys.get(y) for y in range(min(ys), max(ys) + 1)]
-            r = [previous_record(cl, ix, md, k, loc.year) for k in ('min', 'max')]
+            r = [previous_record(cl, ix, md, k, None, it['doubt']) for k in ('min', 'max')]
             if r[0][0] is not None and r[1][0] is not None and (((cl.get('dailyRecords') or {}).get(md) or {}).get('n') or 0) >= 10: o['day'] = [r[0][0], r[0][1], r[1][0], r[1][1], n['daily']['tMean'].get(md)]
         st[sid] = o
     return dict(start=start.strftime('%Y-%m-%d'), days=last + 1, today=md, partial=loc.month - 1, st=st)

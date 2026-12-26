@@ -901,10 +901,17 @@ def rebuild_station_index(sid, now_utc):
             md = f"{mo:02d}-{d['day']:02d}"
             rec = modern_daily.setdefault(md, {'min': None, 'minYear': None, 'max': None, 'maxYear': None})
             tmin, tmax = d.get('tMin'), d.get('tMax')
+            # Файлы идут по годам, поэтому вытесненное значение и есть прежний рекорд
             if tmin is not None and (rec['min'] is None or tmin < rec['min']):
+                if rec['min'] is not None:
+                    rec['minPrev'], rec['minPrevYear'] = rec['min'], rec['minYear']
                 rec['min'], rec['minYear'] = tmin, yr
             if tmax is not None and (rec['max'] is None or tmax > rec['max']):
+                if rec['max'] is not None:
+                    rec['maxPrev'], rec['maxPrevYear'] = rec['max'], rec['maxYear']
                 rec['max'], rec['maxYear'] = tmax, yr
+            if d.get('precip') and d['precip'] > rec.get('rain', 0):
+                rec['rain'], rec['rainYear'] = d['precip'], yr
 
     now_local = now_utc.astimezone(station_tz(sid))
     idx = {
