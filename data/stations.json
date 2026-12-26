@@ -1,6 +1,6 @@
 {
-  "updatedUtc": "2026-12-26T09:08:06Z",
-  "updatedLocal": "26.12.2026 15:08",
+  "updatedUtc": "2026-12-26T09:55:44Z",
+  "updatedLocal": "26.12.2026 15:55",
   "stations": [
     {
       "id": "36948",
@@ -11,14 +11,14 @@
       "elevation": 1718,
       "utcOffset": 6,
       "latestObs": {
-        "utc": "2026-12-26 07:00 UTC",
-        "local": "26.12.2026 13:00",
-        "T": -0.3,
-        "wdir": "ЮЗ",
-        "wspd": 1.0,
+        "utc": "2026-12-26 08:00 UTC",
+        "local": "26.12.2026 14:00",
+        "T": -1.6,
+        "wdir": "З",
+        "wspd": 2.0,
         "cloud": "н/о",
         "phen": "",
-        "Po": 830.2,
+        "Po": 829.3,
         "S": null
       },
       "monthsCount": 4
@@ -473,14 +473,14 @@
       "elevation": 625,
       "utcOffset": 5,
       "latestObs": {
-        "utc": "2026-12-26 07:00 UTC",
-        "local": "26.12.2026 12:00",
+        "utc": "2026-12-26 08:00 UTC",
+        "local": "26.12.2026 13:00",
         "T": -14.8,
         "wdir": "З",
         "wspd": 2.0,
         "cloud": "н/о",
         "phen": "",
-        "Po": 959.3,
+        "Po": 959.4,
         "S": null
       },
       "monthsCount": 4
@@ -557,14 +557,14 @@
       "elevation": 1472,
       "utcOffset": 5,
       "latestObs": {
-        "utc": "2026-12-26 07:00 UTC",
-        "local": "26.12.2026 12:00",
-        "T": null,
-        "wdir": "",
-        "wspd": null,
+        "utc": "2026-12-26 08:00 UTC",
+        "local": "26.12.2026 13:00",
+        "T": -2.9,
+        "wdir": "В",
+        "wspd": 1.0,
         "cloud": "н/о",
         "phen": "",
-        "Po": null,
+        "Po": 858.5,
         "S": null
       },
       "monthsCount": 4
