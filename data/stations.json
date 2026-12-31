@@ -1,6 +1,6 @@
 {
-  "updatedUtc": "2026-12-31T17:10:33Z",
-  "updatedLocal": "31.12.2026 23:10",
+  "updatedUtc": "2026-12-31T18:07:53Z",
+  "updatedLocal": "01.01.2027 00:07",
   "stations": [
     {
       "id": "36948",
@@ -11,14 +11,14 @@
       "elevation": 1718,
       "utcOffset": 6,
       "latestObs": {
-        "utc": "2026-12-31 15:00 UTC",
-        "local": "31.12.2026 21:00",
-        "T": -5.4,
+        "utc": "2026-12-31 16:00 UTC",
+        "local": "31.12.2026 22:00",
+        "T": -6.5,
         "wdir": "Ю",
-        "wspd": 2.0,
-        "cloud": "ясно",
+        "wspd": 1.0,
+        "cloud": "н/о",
         "phen": "",
-        "Po": 830.5,
+        "Po": 830.4,
         "S": null
       },
       "monthsCount": 4
@@ -95,14 +95,14 @@
       "elevation": 1654,
       "utcOffset": 6,
       "latestObs": {
-        "utc": "2026-12-31 16:00 UTC",
-        "local": "31.12.2026 22:00",
-        "T": -1.0,
-        "wdir": "В",
+        "utc": "2026-12-31 17:00 UTC",
+        "local": "31.12.2026 23:00",
+        "T": -2.0,
+        "wdir": "С",
         "wspd": 2.0,
         "cloud": "8/8 900 м",
         "phen": "",
-        "Po": 828.8,
+        "Po": 828.1,
         "S": null
       },
       "monthsCount": 4
@@ -473,14 +473,14 @@
       "elevation": 625,
       "utcOffset": 5,
       "latestObs": {
-        "utc": "2026-12-31 15:00 UTC",
-        "local": "31.12.2026 20:00",
-        "T": -6.0,
-        "wdir": "С",
+        "utc": "2026-12-31 16:00 UTC",
+        "local": "31.12.2026 21:00",
+        "T": -8.3,
+        "wdir": "ЮЗ",
         "wspd": 1.0,
         "cloud": "н/о",
         "phen": "",
-        "Po": 951.8,
+        "Po": 951.5,
         "S": null
       },
       "monthsCount": 4
@@ -557,14 +557,14 @@
       "elevation": 1472,
       "utcOffset": 5,
       "latestObs": {
-        "utc": "2026-12-31 15:00 UTC",
-        "local": "31.12.2026 20:00",
-        "T": -5.5,
+        "utc": "2026-12-31 16:00 UTC",
+        "local": "31.12.2026 21:00",
+        "T": -5.4,
         "wdir": "З",
-        "wspd": 2.0,
+        "wspd": 3.0,
         "cloud": "н/о",
         "phen": "",
-        "Po": 859.7,
+        "Po": 859.4,
         "S": null
       },
       "monthsCount": 4
