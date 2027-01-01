@@ -1,1 +1,1 @@
-{"station":"36838","year":2027,"month":1,"cols":["utc","wdir","wspd","vis","phen","cloud","T","Td","rh","Po","Tmin","Tmax","R","S"],"rows":[]}
+{"station":"36838","year":2027,"month":1,"cols":["utc","wdir","wspd","vis","phen","cloud","T","Td","rh","Po","Tmin","Tmax","R","S"],"rows":[["2027-01-01T00:00Z","СЗ",null,"н/о","переохл. туман","?/?",-12.6,-13.6,92.0,964.3,null,null,null,null]]}

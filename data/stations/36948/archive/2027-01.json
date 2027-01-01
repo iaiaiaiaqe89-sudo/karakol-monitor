@@ -1,1 +1,1 @@
-{"station":"36948","year":2027,"month":1,"cols":["utc","wdir","wspd","vis","phen","cloud","T","Td","rh","Po","Tmin","Tmax","R","S"],"rows":[]}
+{"station":"36948","year":2027,"month":1,"cols":["utc","wdir","wspd","vis","phen","cloud","T","Td","rh","Po","Tmin","Tmax","R","S"],"rows":[["2027-01-01T00:00Z","Ю",1.0,"","","н/о",-4.2,null,null,830.3,null,null,null,null],["2027-01-01T01:00Z","ЮЗ",1.0,"н/о","","н/о",-4.7,null,null,830.5,null,null,null,null]]}

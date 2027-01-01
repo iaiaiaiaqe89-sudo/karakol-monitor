@@ -1,1 +1,1 @@
-{"station":"38356","year":2027,"month":1,"cols":["utc","wdir","wspd","vis","phen","cloud","T","Td","rh","Po","Tmin","Tmax","R","S"],"rows":[]}
+{"station":"38356","year":2027,"month":1,"cols":["utc","wdir","wspd","vis","phen","cloud","T","Td","rh","Po","Tmin","Tmax","R","S"],"rows":[["2027-01-01T00:00Z","С",5.0,"10 км","","8/8 900 м",-3.0,-7.0,74.0,827.6,null,null,null,null],["2027-01-01T01:00Z","С",4.0,"10 км","","8/8 900 м",-3.0,-7.0,74.0,827.6,null,null,null,null],["2027-01-31T23:00Z","С",4.0,"10 км","","8/8 900 м",-2.0,-7.0,69.0,828.2,null,null,null,null]]}

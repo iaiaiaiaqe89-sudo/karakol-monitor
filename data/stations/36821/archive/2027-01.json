@@ -1,1 +1,1 @@
-{"station":"36821","year":2027,"month":1,"cols":["utc","wdir","wspd","vis","phen","cloud","T","Td","rh","Po","Tmin","Tmax","R","S"],"rows":[]}
+{"station":"36821","year":2027,"month":1,"cols":["utc","wdir","wspd","vis","phen","cloud","T","Td","rh","Po","Tmin","Tmax","R","S"],"rows":[["2027-01-01T00:00Z","штиль",null,"н/о","дымка","3/0 [Ci sp]",-23.8,-25.5,86.0,984.8,null,null,null,null]]}
