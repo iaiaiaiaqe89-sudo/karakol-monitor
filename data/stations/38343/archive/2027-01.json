@@ -1,1 +1,1 @@
-{"station":"38343","year":2027,"month":1,"cols":["utc","wdir","wspd","vis","phen","cloud","T","Td","rh","Po","Tmin","Tmax","R","S"],"rows":[["2027-01-01T00:00Z","штиль",0.0,"10 км","","ясно",-6.2,-8.1,86.0,941.9,null,null,null,null]]}
+{"station":"38343","year":2027,"month":1,"cols":["utc","wdir","wspd","vis","phen","cloud","T","Td","rh","Po","Tmin","Tmax","R","S"],"rows":[["2027-01-01T00:00Z","штиль",0.0,"10 км","","ясно",-6.2,-8.1,86.0,941.9,null,null,null,null],["2027-01-01T03:00Z","штиль",0.0,"20 км","","6/0 [Ac trans]",-6.2,-8.5,84.0,942.3,null,null,null,5.0]]}

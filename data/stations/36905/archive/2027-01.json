@@ -1,1 +1,1 @@
-{"station":"36905","year":2027,"month":1,"cols":["utc","wdir","wspd","vis","phen","cloud","T","Td","rh","Po","Tmin","Tmax","R","S"],"rows":[["2027-01-01T00:00Z","ЮВ",null,"н/о","","ясно",-9.9,-14.3,70.0,881.7,null,null,null,null]]}
+{"station":"36905","year":2027,"month":1,"cols":["utc","wdir","wspd","vis","phen","cloud","T","Td","rh","Po","Tmin","Tmax","R","S"],"rows":[["2027-01-01T00:00Z","ЮВ",null,"н/о","","ясно",-9.9,-14.3,70.0,881.7,null,null,null,null],["2027-01-01T03:00Z","Ю",1.0,"50 км","","9/0 [Ac trans Ci sp]",-9.1,-13.2,72.0,882.1,null,null,null,17.0]]}

@@ -1,1 +1,1 @@
-{"station":"36982","year":2027,"month":1,"cols":["utc","wdir","wspd","vis","phen","cloud","T","Td","rh","Po","Tmin","Tmax","R","S"],"rows":[]}
+{"station":"36982","year":2027,"month":1,"cols":["utc","wdir","wspd","vis","phen","cloud","T","Td","rh","Po","Tmin","Tmax","R","S"],"rows":[["2027-01-01T03:00Z","штиль",0.0,"10 км","слаб. снег","10/0 [As op]",-20.9,-24.1,75.0,653.4,-24.9,null,0.2,5.0]]}
